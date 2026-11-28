@@ -776,7 +776,7 @@ class MainWindow(QMainWindow):
 
         run_async(job, finished, failed, on_progress)
 
-    def save_review(self, game_id: str, rating: int, text: str):
+    def save_review(self, game_id: str, rating: float, text: str):
         g = self.library.get(game_id)
         if not g:
             return

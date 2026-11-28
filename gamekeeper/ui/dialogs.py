@@ -579,7 +579,7 @@ class ArchiveDialog(QDialog):
             if e["total"]:
                 parts.append(f"{e['unlocked']}/{e['total']} achievements")
             if g.rating:
-                parts.append(f"rated {g.rating}/10")
+                parts.append(f"rated {g.rating:g}/10")
             parts.append(f"removed {when}")
             it = QListWidgetItem(g.name + "\n" + "  \u00b7  ".join(parts))
             it.setData(Qt.UserRole, g.id)

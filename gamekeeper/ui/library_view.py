@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
 from ..runner import format_playtime
 from ..storage import Game
 from . import style
+from .rating import format_rating
 
 ROLE_GAME = Qt.UserRole + 1
 DEFAULT_COVER_W = 160
@@ -184,7 +185,7 @@ class GameDelegate(QStyledItemDelegate):
         p.drawText(line, Qt.AlignLeft | Qt.AlignVCenter, format_playtime(game.total_playtime))
         if game.rating:
             p.setPen(QColor(style.GOLD))
-            p.drawText(line, Qt.AlignRight | Qt.AlignVCenter, f"\u2605 {game.rating}/10")
+            p.drawText(line, Qt.AlignRight | Qt.AlignVCenter, f"\u2605 {format_rating(game.rating)}/10")
         p.restore()
 
 

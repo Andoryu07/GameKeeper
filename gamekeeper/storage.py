@@ -227,7 +227,7 @@ class Game:
     custom_art: list[str] = field(default_factory=list)   # artwork you picked yourself, never overwritten
     badge_level: int = 0            # 0-5, crafted with achievement points
     badge_crafted: list[int] = field(default_factory=list)   # when each level was crafted
-    rating: int = 0                 # 1-10, 0 = not rated
+    rating: float = 0               # 0.5-10 in half steps, 0 = not rated
     review: str = ""
     review_updated: int = 0
 

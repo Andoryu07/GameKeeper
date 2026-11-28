@@ -8,7 +8,7 @@ store client.
   finds the right `.exe` and skips installers, crash handlers and redistributables.
 - **Collections**: make your own lists (Retro, Emulated, Backlog...). A game
   can be in several. Also built in: Favorites, Recently played and Uncategorized.
-- **Ratings and reviews**: rate games 1-10 stars and write your thoughts.
+- **Ratings and reviews**: rate games out of 10 stars, half stars included, and write your thoughts.
 - **Playtime**: tracked like Steam does, per game, saved every minute so a
   crash doesn't lose it. Your existing Steam playtime can be imported.
 - **Achievements**: pulled from Steam for a game when you choose to (e.g. when
@@ -162,8 +162,8 @@ games that have a level ready to craft first.
 
 ## Ratings and reviews
 
-On a game's page, open the **REVIEW** tab to rate it from 1 to 10 stars and
-write a review. Your rating shows on the game's page and under its cover, and
+On a game's page, open the **REVIEW** tab to rate it from half a star to 10
+stars (click the left half of a star for a half star) and write a review. Your rating shows on the game's page and under its cover, and
 the library can be sorted by it. The **DETAILS** tab has the game's info and a
 notes box.
 

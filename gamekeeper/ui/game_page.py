@@ -22,7 +22,7 @@ from ..storage import Achievement, AchievementSet, Game
 from . import style
 from .flow import FlowLayout
 from . import badge_art
-from .rating import StarRating
+from .rating import StarRating, format_rating
 
 ROLE_ACH = Qt.UserRole + 1
 ROW_H = 80
@@ -335,7 +335,7 @@ class GamePage(QWidget):
     achievements_excluded = Signal(str, list, bool)  # game id, api names, excluded
     achievements_deleted = Signal(str, list)       # game id, api names
     restore_deleted = Signal(str)
-    review_saved = Signal(str, int, str)           # game id, rating, review text
+    review_saved = Signal(str, float, str)         # game id, rating, review text
     notes_saved = Signal(str, str)
     craft_badge = Signal(str)
     set_artwork = Signal(str, str)                 # game id, "cover" | "hero" | "logo" | "icon"
@@ -790,7 +790,7 @@ class GamePage(QWidget):
         else:
             self.stat_ach.hide()
         if g.rating:
-            self.stat_rating.value.setText(f"<span style='color:{style.GOLD}'>★</span> {g.rating}/10")
+            self.stat_rating.value.setText(f"<span style='color:{style.GOLD}'>★</span> {format_rating(g.rating)}/10")
             self.stat_rating.show()
         else:
             self.stat_rating.hide()
@@ -829,8 +829,9 @@ class GamePage(QWidget):
         self.review_edit.setPlainText(g.review)
         self.review_status.setText(f"Last updated {_date(g.review_updated)}" if g.review_updated else "")
 
-    def _rating_preview(self, v: int):
-        self.rating_word.setText(f"{v}/10  ·  {RATING_WORDS[v]}" if v else "Not rated")
+    def _rating_preview(self, v: float):
+        word = RATING_WORDS[max(1, min(10, int(v)))]       # 7.5 reads as "Good"
+        self.rating_word.setText(f"{format_rating(v)}/10  \u00b7  {word}" if v else "Not rated")
 
     def _save_review(self):
         if self.game:
