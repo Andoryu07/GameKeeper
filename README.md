@@ -111,7 +111,10 @@ and choose whether to import:
 
 - **unlocked achievements** (marked "imported from Steam"),
 - **playtime** (shown on top of time played in GameKeeper),
-- **artwork and achievement lists**.
+- **artwork and achievement lists**,
+- **your reviews** (text only; read from your public Steam profile). Games
+  that already have a review in GameKeeper are left alone, and ratings stay
+  yours to set.
 
 New games are added without game files, shown as *Files not found*, and can
 go straight into a collection. Games already in GameKeeper are updated rather

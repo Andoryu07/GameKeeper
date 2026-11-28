@@ -707,10 +707,11 @@ class MainWindow(QMainWindow):
     def _run_steam_import(self, items: list, opts: dict):
         self._importing = True
         settings = self.settings
-        state = {"name": "", "new": 0, "unlocked": 0}
+        state = {"name": "", "new": 0, "unlocked": 0, "reviews": 0, "reviews_kept": 0}
+        reviews = opts.get("reviews", False)
 
         def job(progress):
-            sid = steam.resolve_steam_id(settings) if opts["achievements"] else ""
+            sid = steam.resolve_steam_id(settings) if (opts["achievements"] or reviews) else ""
             for i, (g, is_new) in enumerate(items):
                 state["name"] = g.name
                 try:
@@ -725,6 +726,16 @@ class MainWindow(QMainWindow):
                         state["unlocked"] += len(steam.import_unlocks(g, settings, sid, quiet=True))
                     achset = AchievementSet(g.id)
                     g.achievements_total, g.achievements_unlocked = achset.total, achset.unlocked_count
+                    if reviews:
+                        if g.review.strip():
+                            state["reviews_kept"] += 1      # never overwrite your own review
+                        else:
+                            found = steam.fetch_review(sid, g.appid)
+                            if found:
+                                g.review, posted = found
+                                g.review_updated = posted or int(time.time())
+                                state["reviews"] += 1
+                            time.sleep(0.3)                  # go easy on Steam's community site
                 except Exception:  # noqa: BLE001 - one game failing shouldn't stop the rest
                     import traceback
                     traceback.print_exc()
@@ -750,7 +761,11 @@ class MainWindow(QMainWindow):
                 self, "Import from Steam",
                 f"Imported {len(items)} game(s): {result['new']} new, "
                 f"{len(items) - result['new']} updated.\n"
-                f"{result['unlocked']} achievement(s) marked as unlocked from Steam.\n\n"
+                f"{result['unlocked']} achievement(s) marked as unlocked from Steam.\n"
+                + (f"{result['reviews']} review(s) imported"
+                   + (f", {result['reviews_kept']} game(s) skipped because they already have a review"
+                      if result['reviews_kept'] else "") + ".\n" if reviews else "")
+                + "\n"
                 "New games have no game files yet; use Locate game on a game's page to add them.")
 
         def failed(msg):

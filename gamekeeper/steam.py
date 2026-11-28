@@ -7,9 +7,11 @@ privacy setting.
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from html.parser import HTMLParser
 import re
 import time
 from pathlib import Path
@@ -334,3 +336,100 @@ def owned_games(settings: Settings) -> list[dict]:
             "last_played": int(g.get("rtime_last_played") or 0)} for g in games]
     out.sort(key=lambda g: (-g["playtime"], g["name"].lower()))
     return out
+
+
+# --------------------------------------------------------------------------- #
+# Your Steam reviews (text only)
+# --------------------------------------------------------------------------- #
+class _ReviewTextParser(HTMLParser):
+    """Turns the HTML inside <div id="ReviewText"> into plain text."""
+
+    BLOCK = {"div", "p", "blockquote", "ul", "ol", "h1", "h2", "h3", "table", "tr"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth = 0          # nesting inside the ReviewText div; 0 = outside
+        self.parts: list[str] = []
+        self.done = False
+
+    def handle_starttag(self, tag, attrs):
+        if self.done:
+            return
+        if self.depth == 0:
+            if tag == "div" and dict(attrs).get("id") == "ReviewText":
+                self.depth = 1
+            return
+        if tag == "div":
+            self.depth += 1
+        if tag == "br":
+            self.parts.append("\n")
+        elif tag == "li":
+            self.parts.append("\n• ")
+        elif tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if self.done or self.depth == 0:
+            return
+        if tag == "div":
+            self.depth -= 1
+            if self.depth == 0:
+                self.done = True
+                return
+        if tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if self.depth and not self.done:
+            self.parts.append(data)
+
+    def text(self) -> str:
+        raw = "".join(self.parts)
+        lines = [re.sub(r"[ \t\r\f\v]+", " ", ln).strip() for ln in raw.split("\n")]
+        out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
+        return out.strip()
+
+
+def _parse_review_date(page: str) -> int:
+    m = re.search(r'class="recommendation_date"[^>]*>\s*(?:Posted|Updated):\s*([^<\n]+?)\s*(?:<|\n)', page)
+    if not m:
+        return 0
+    s = m.group(1).replace("@", "").strip()
+    s = re.sub(r"\s+", " ", s)
+    for fmt in ("%b %d, %Y %I:%M%p", "%d %b, %Y %I:%M%p", "%B %d, %Y %I:%M%p", "%d %B, %Y %I:%M%p"):
+        try:
+            return int(datetime.datetime.strptime(s, fmt).timestamp())
+        except ValueError:
+            pass
+    for fmt in ("%b %d %I:%M%p", "%d %b %I:%M%p", "%B %d %I:%M%p", "%d %B %I:%M%p"):   # this year: no year shown
+        try:
+            d = datetime.datetime.strptime(s, fmt).replace(year=datetime.datetime.now().year)
+            return int(d.timestamp())
+        except ValueError:
+            pass
+    return 0
+
+
+def parse_review_page(page: str) -> tuple[str, int] | None:
+    """(review text, posted time) from a Steam review page, or None if there's no review."""
+    if 'id="ReviewText"' not in page:
+        return None
+    p = _ReviewTextParser()
+    p.feed(page)
+    text = p.text()
+    return (text, _parse_review_date(page)) if text else None
+
+
+def fetch_review(steamid: str, appid: int) -> tuple[str, int] | None:
+    """Your review of a game on Steam (text and date), or None if you haven't reviewed it.
+
+    Read from your public profile's review page; Steam has no API for this.
+    """
+    url = f"https://steamcommunity.com/profiles/{steamid}/recommended/{appid}/"
+    try:
+        r = session.get(url, params={"l": "english"}, timeout=TIMEOUT)
+    except requests.RequestException as e:
+        raise SteamError(f"Could not reach Steam: {e}") from e
+    if r.status_code != 200 or f"/recommended/{appid}" not in r.url:
+        return None          # no review: Steam redirects to your profile instead
+    return parse_review_page(r.text)

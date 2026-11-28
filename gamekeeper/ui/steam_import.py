@@ -79,7 +79,10 @@ class SteamImportDialog(QDialog):
         self.opt_ach = QCheckBox("Import unlocked achievements")
         self.opt_time = QCheckBox("Import playtime")
         self.opt_art = QCheckBox("Download artwork and achievement lists")
-        for c in (self.opt_ach, self.opt_time, self.opt_art):
+        self.opt_rev = QCheckBox("Import my reviews (text)")
+        self.opt_rev.setToolTip("Copies the text of your Steam reviews. Games that already have a review "
+                                "in GameKeeper are left alone. Ratings stay yours to set.")
+        for c in (self.opt_ach, self.opt_time, self.opt_art, self.opt_rev):
             c.setChecked(True)
             opts.addWidget(c)
         self.opt_art.setToolTip("Needed for achievements. Can take a while for many games.")
@@ -184,4 +187,5 @@ class SteamImportDialog(QDialog):
     def options(self) -> dict:
         return {"achievements": self.opt_ach.isChecked() and self.opt_art.isChecked(),
                 "playtime": self.opt_time.isChecked(), "artwork": self.opt_art.isChecked(),
+                "reviews": self.opt_rev.isChecked(),
                 "collection": self.collection.currentData() or ""}
