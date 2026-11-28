@@ -762,6 +762,10 @@ class MainWindow(QMainWindow):
         g = self.library.get(game_id)
         if not g:
             return
+        if not g.has_files:
+            QMessageBox.information(self, "Open game folder",
+                                    f"{g.name} has no game files yet. Use Locate game to add them.")
+            return
         path = str(g.game_dir)
         if sys.platform == "win32":
             os.startfile(path)  # noqa: S606
@@ -776,6 +780,11 @@ class MainWindow(QMainWindow):
     def play(self, game_id: str):
         g = self.library.get(game_id)
         if not g or game_id in self.sessions:
+            return
+        if not g.exe:
+            QMessageBox.information(self, "Can't start game",
+                                    f"{g.name} was added without game files. Use Locate game to point "
+                                    "GameKeeper at its executable.")
             return
         if not os.path.exists(g.exe):
             QMessageBox.warning(self, "Can't start game",

@@ -265,6 +265,11 @@ class Game:
         return Path(self.install_dir or Path(self.exe).parent)
 
     @property
+    def has_files(self) -> bool:
+        """False for games added without any game files (e.g. imported from Steam)."""
+        return bool(self.exe or self.install_dir)
+
+    @property
     def run_dir(self) -> str:
         return self.working_dir or str(Path(self.exe).parent)
 

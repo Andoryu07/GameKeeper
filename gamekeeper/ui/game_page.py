@@ -811,10 +811,11 @@ class GamePage(QWidget):
         L["Imported from Steam"].setText(format_playtime(g.steam_playtime) if g.steam_playtime else "-")
         L["Collections"].setText(", ".join(g.categories) or "-")
         L["Steam app"].setText(str(g.appid) if g.appid else "Not linked")
-        exe_ok = os.path.exists(g.exe)
-        L["Executable"].setText(g.exe + ("" if exe_ok else f"  <span style='color:{style.DANGER}'>(not found)</span>"))
+        exe_ok = bool(g.exe) and os.path.exists(g.exe)
+        L["Executable"].setText(f"<span style='color:{style.MUTED}'>No game files added</span>" if not g.exe else
+                                g.exe + ("" if exe_ok else f"  <span style='color:{style.DANGER}'>(not found)</span>"))
         L["Executable"].setTextFormat(Qt.RichText)
-        L["Folder"].setText(str(g.game_dir))
+        L["Folder"].setText(str(g.game_dir) if g.has_files else "-")
 
     # ------------------------------------------------------------------ #
     # review

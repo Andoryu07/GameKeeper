@@ -45,6 +45,11 @@ executable. Search Steam to link the game if it's a Steam game; that's what
 gives it cover art and achievements. For emulated or retro games, choose
 "Not a Steam game" and put the ROM path or emulator flags in **Launch options**.
 
+Don't have the game files (for example, to keep a record of a game you own
+on Steam)? Tick **I don't have the game files** and just pick the game from
+the Steam search. It's added with its artwork, achievements and badge, shown
+as *Files not found*, and you can add the files later with **Locate game**.
+
 Untick "Download cover art and achievements now" if you'd rather pull the data
 later from the game's page (**Manage → Steam data**).
 

@@ -165,6 +165,13 @@ class AddGameDialog(QDialog):
         other = QPushButton("Pick a different file...")
         other.clicked.connect(self.pick_exe)
         b1.addWidget(other, 0, Qt.AlignLeft)
+        self.no_files = QCheckBox("I don't have the game files - add it without them")
+        self.no_files.setToolTip("Useful for keeping records of games you don't have installed, "
+                                 "e.g. importing your Steam progress. Add the files later with Locate game.")
+        self.no_files.toggled.connect(self._toggle_no_files)
+        self._auto_name = ""
+        b1.addWidget(self.no_files)
+        self._file_widgets = (self.folder, browse, self.exes, other)
         lay.addWidget(box1)
 
         # 2. details
@@ -186,6 +193,7 @@ class AddGameDialog(QDialog):
         box3 = QGroupBox("3. Link to Steam (for cover art and achievements)")
         b3 = QVBoxLayout(box3)
         self.linker = SteamLinker()
+        self.linker.results.currentItemChanged.connect(self._steam_pick_changed)
         b3.addWidget(self.linker)
         self.fetch = QCheckBox("Download cover art and achievements now")
         self.fetch.setChecked(True)
@@ -239,15 +247,36 @@ class AddGameDialog(QDialog):
         self.exes.insertItem(0, it)
         self.exes.setCurrentItem(it)
 
+    def _steam_pick_changed(self, *_):
+        """Use the Steam name when the name box is empty (or still holds the last Steam name)."""
+        name = self.linker.app_name
+        if name and self.name.text().strip() in ("", self._auto_name):
+            self.name.setText(name)
+            self._auto_name = name
+
+    def _toggle_no_files(self, on: bool):
+        for w in self._file_widgets:
+            w.setEnabled(not on)
+
     def accept(self):
-        item = self.exes.currentItem()
-        exe = item.data(Qt.UserRole) if item else None
-        if not exe:
-            QMessageBox.warning(self, "Add game", "Choose the game's folder and executable first.")
-            return
-        name = self.name.text().strip() or self.linker.app_name or Path(exe).stem
+        if self.no_files.isChecked():
+            exe, folder = "", ""
+            name = self.name.text().strip() or self.linker.app_name
+            if not name:
+                QMessageBox.warning(self, "Add game", "Enter the game's name, or pick it from the Steam search.")
+                return
+        else:
+            item = self.exes.currentItem()
+            exe = item.data(Qt.UserRole) if item else None
+            if not exe:
+                QMessageBox.warning(self, "Add game",
+                                    "Choose the game's folder and executable first, or tick "
+                                    "\u201cI don't have the game files\u201d.")
+                return
+            folder = self.folder.text()
+            name = self.name.text().strip() or self.linker.app_name or Path(exe).stem
         self.game = Game(name=name, exe=exe, args=self.args.text().strip(),
-                         install_dir=self.folder.text(), appid=self.linker.appid,
+                         install_dir=folder, appid=self.linker.appid,
                          categories=self.cats.selected(), run_as_admin=self.admin.isChecked())
         self.fetch_now = self.fetch.isChecked() and self.game.appid is not None
         super().accept()
