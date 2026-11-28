@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import re
 import time
 from pathlib import Path
@@ -215,12 +216,16 @@ def fetch_achievements(game: Game, settings: Settings, progress=None) -> Achieve
         if prev and prev.excluded:
             a.excluded = True
 
-    total = len(icon_jobs)
-    for i, (url, dest) in enumerate(icon_jobs, 1):
-        if not dest.exists():
-            _download(url, dest)
-        if progress:
-            progress(i, total)
+    # download icons several at a time; one by one is slow for games with many achievements
+    todo = [(u, d) for u, d in icon_jobs if not d.exists()]
+    total, done = len(icon_jobs), len(icon_jobs) - len(todo)
+    if progress and done:
+        progress(done, total)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for _ in as_completed([pool.submit(_download, u, d) for u, d in todo]):
+            done += 1
+            if progress:
+                progress(done, total)
 
     achset.items = [a for a in items if a.api_name not in set(achset.deleted)]
     achset.fetched_at = int(time.time())
@@ -264,21 +269,7 @@ def import_progress(game: Game, settings: Settings) -> tuple[list[Achievement], 
         raise SteamError("This game isn't linked to a Steam app yet.")
     sid = resolve_steam_id(settings)
     key = settings.steam_api_key
-
-    achset = AchievementSet(game.id)
-    new: list[Achievement] = []
-    if achset.items:
-        data = _get(f"{API}/ISteamUserStats/GetPlayerAchievements/v1/",
-                    key=key, steamid=sid, appid=game.appid)
-        stats = data.get("playerstats", {})
-        if not stats.get("success", True):
-            raise SteamError(stats.get("error", "Steam couldn't return your achievements."))
-        for a in stats.get("achievements", []):
-            if a.get("achieved"):
-                got = achset.unlock(a["apiname"], a.get("unlocktime") or None, source="steam")
-                if got:
-                    new.append(got)
-        achset.save()
+    new = import_unlocks(game, settings, sid)
 
     playtime = 0
     data = _get(f"{API}/IPlayerService/GetOwnedGames/v1/", key=key, steamid=sid,
@@ -289,3 +280,57 @@ def import_progress(game: Game, settings: Settings) -> tuple[list[Achievement], 
             if g.get("rtime_last_played") and not game.last_played:
                 game.last_played = int(g["rtime_last_played"])
     return new, playtime
+
+
+def import_unlocks(game: Game, settings: Settings, steamid: str, quiet: bool = False) -> list[Achievement]:
+    """Mark achievements you've unlocked on Steam as unlocked here.
+
+    With ``quiet``, games Steam has no achievement stats for just return [].
+    """
+    achset = AchievementSet(game.id)
+    if not achset.items:
+        return []
+    try:
+        data = _get(f"{API}/ISteamUserStats/GetPlayerAchievements/v1/",
+                    key=settings.steam_api_key, steamid=steamid, appid=game.appid)
+    except SteamError:
+        if quiet:
+            return []
+        raise
+    stats = data.get("playerstats", {})
+    if not stats.get("success", True):
+        if quiet:
+            return []
+        raise SteamError(stats.get("error", "Steam couldn't return your achievements."))
+    new: list[Achievement] = []
+    for a in stats.get("achievements", []):
+        if a.get("achieved"):
+            got = achset.unlock(a["apiname"], a.get("unlocktime") or None, source="steam")
+            if got:
+                new.append(got)
+    if new:
+        achset.save()
+    return new
+
+
+def owned_games(settings: Settings) -> list[dict]:
+    """Every game on your Steam account.
+
+    Returns [{'appid', 'name', 'playtime' (seconds), 'last_played' (unix time)}],
+    most played first. Needs the Web API key, your Steam ID and a public
+    "Game details" privacy setting.
+    """
+    if not (settings.steam_api_key and settings.steam_id):
+        raise SteamError("Set your Steam API key and Steam ID in Settings first.")
+    sid = resolve_steam_id(settings)
+    data = _get(f"{API}/IPlayerService/GetOwnedGames/v1/", key=settings.steam_api_key, steamid=sid,
+                include_appinfo=1, include_played_free_games=1)
+    games = data.get("response", {}).get("games")
+    if games is None:
+        raise SteamError("Steam didn't return any games. Check that your profile's "
+                         "'Game details' are set to Public.")
+    out = [{"appid": int(g["appid"]), "name": g.get("name") or f"App {g['appid']}",
+            "playtime": int(g.get("playtime_forever", 0)) * 60,
+            "last_played": int(g.get("rtime_last_played") or 0)} for g in games]
+    out.sort(key=lambda g: (-g["playtime"], g["name"].lower()))
+    return out

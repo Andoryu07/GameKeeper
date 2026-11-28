@@ -102,6 +102,25 @@ The popup appears in the bottom-right corner over windowed and borderless
 games. Exclusive fullscreen games draw over everything, so switch those to
 borderless to see it. Sound and duration are in Settings.
 
+## Importing your Steam library
+
+**IMPORT FROM STEAM** (top bar) lists every game on your Steam account with
+the hours you've played and when you last played it. Tick the games you want
+(there are quick picks for all, none, played, 1+ hours and not-yet-imported)
+and choose whether to import:
+
+- **unlocked achievements** (marked "imported from Steam"),
+- **playtime** (shown on top of time played in GameKeeper),
+- **artwork and achievement lists**.
+
+New games are added without game files, shown as *Files not found*, and can
+go straight into a collection. Games already in GameKeeper are updated rather
+than added twice. The import runs in the background; progress shows in the
+status bar.
+
+It needs a Steam Web API key and your Steam ID under **Settings → Steam
+account**, and your Steam profile's *Game details* set to Public.
+
 ## Artwork
 
 Linking a game to Steam downloads its cover, background, logo and small icon,

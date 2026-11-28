@@ -23,6 +23,7 @@ from .dialogs import AddGameDialog, ArchiveDialog, EditGameDialog, SettingsDialo
 from .game_page import GamePage
 from .badge_art import badge_image_path, level_name, level_ring
 from .badges_page import BadgesPage
+from .steam_import import SteamImportDialog
 from .icon import app_icon, app_pixmap
 from .library_view import LibraryView, icon_pixmap
 from .toast import ToastManager
@@ -199,6 +200,12 @@ class MainWindow(QMainWindow):
         self.level_btn.clicked.connect(self.show_badges)
         h.addWidget(self.level_btn)
         h.addSpacing(8)
+        imp = QPushButton("IMPORT FROM STEAM")
+        imp.setToolTip("Pick games from your Steam account to import, with achievements and playtime")
+        imp.setCursor(Qt.PointingHandCursor)
+        imp.clicked.connect(self.import_steam_library)
+        h.addWidget(imp)
+        h.addSpacing(6)
         add = QPushButton("+  ADD GAME")
         add.setObjectName("Primary")
         add.setToolTip("Add a game (Ctrl+N)")
@@ -653,6 +660,106 @@ class MainWindow(QMainWindow):
         self.refresh_sidebar()
         self.show_library()
         self.statusBar().showMessage(f"{g.name} moved to the archive.", 8000)
+
+    # ------------------------------------------------------------------ #
+    # importing a Steam library
+    # ------------------------------------------------------------------ #
+    def import_steam_library(self):
+        if getattr(self, "_importing", False):
+            QMessageBox.information(self, "Import from Steam", "An import is already running; see the status bar.")
+            return
+        if not (self.settings.steam_api_key and self.settings.steam_id):
+            QMessageBox.information(
+                self, "Import from Steam",
+                "Importing needs your Steam Web API key and Steam ID.\n\n"
+                "Add them under Settings \u2192 Steam account, and make sure your Steam profile's "
+                "'Game details' privacy setting is Public.")
+            self.open_settings()
+            if not (self.settings.steam_api_key and self.settings.steam_id):
+                return
+        dlg = SteamImportDialog(self.library, self.settings, self)
+        if not dlg.exec() or not dlg.chosen:
+            return
+        opts = dlg.options
+        coll = opts["collection"]
+        if coll and coll not in self.library.categories:
+            self.library.add_category(coll)
+        existing = {g.appid: g for g in self.library.games if g.appid}
+        items = []
+        for entry in dlg.chosen:
+            g = existing.get(entry["appid"])
+            is_new = g is None
+            if is_new:
+                g = Game(name=entry["name"], exe="", appid=entry["appid"],
+                         categories=[coll] if coll else [])
+                self.library.games.append(g)
+                g.folder.mkdir(parents=True, exist_ok=True)
+            if opts["playtime"]:
+                g.steam_playtime = entry["playtime"]
+            if entry["last_played"] > g.last_played:
+                g.last_played = entry["last_played"]
+            items.append((g, is_new))
+        self.library.save()
+        self.refresh_sidebar()
+        self.refresh_grid()
+        self._run_steam_import(items, opts)
+
+    def _run_steam_import(self, items: list, opts: dict):
+        self._importing = True
+        settings = self.settings
+        state = {"name": "", "new": 0, "unlocked": 0}
+
+        def job(progress):
+            sid = steam.resolve_steam_id(settings) if opts["achievements"] else ""
+            for i, (g, is_new) in enumerate(items):
+                state["name"] = g.name
+                try:
+                    if opts["artwork"]:
+                        steam.download_artwork(g)
+                        if not AchievementSet(g.id).items:
+                            try:
+                                steam.fetch_achievements(g, settings)
+                            except steam.SteamError:
+                                pass             # game has no achievements
+                    if opts["achievements"]:
+                        state["unlocked"] += len(steam.import_unlocks(g, settings, sid, quiet=True))
+                    achset = AchievementSet(g.id)
+                    g.achievements_total, g.achievements_unlocked = achset.total, achset.unlocked_count
+                except Exception:  # noqa: BLE001 - one game failing shouldn't stop the rest
+                    import traceback
+                    traceback.print_exc()
+                state["new"] += is_new
+                progress(i + 1, len(items))
+            return state
+
+        def on_progress(done, total):
+            self.statusBar().showMessage(f"Importing from Steam: {done}/{total}  \u00b7  {state['name']}")
+            if done % 5 == 0 or done == total:
+                self.library.save()
+                self.grid.viewport().update()
+                if self.stack.currentIndex() == 0:
+                    self.refresh_grid()
+
+        def finished(result):
+            self._importing = False
+            self.library.save()
+            self.refresh_sidebar()
+            self.refresh_grid()
+            self.statusBar().showMessage("Steam import finished.", 8000)
+            QMessageBox.information(
+                self, "Import from Steam",
+                f"Imported {len(items)} game(s): {result['new']} new, "
+                f"{len(items) - result['new']} updated.\n"
+                f"{result['unlocked']} achievement(s) marked as unlocked from Steam.\n\n"
+                "New games have no game files yet; use Locate game on a game's page to add them.")
+
+        def failed(msg):
+            self._importing = False
+            self.library.save()
+            self.refresh_grid()
+            self._error("Steam import stopped", msg)
+
+        run_async(job, finished, failed, on_progress)
 
     def save_review(self, game_id: str, rating: int, text: str):
         g = self.library.get(game_id)

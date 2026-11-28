@@ -147,11 +147,18 @@ QSlider::handle:horizontal { background: @text; width: 12px; height: 12px; margi
 QSlider::handle:horizontal:hover { background: white; }
 
 QCheckBox { background: transparent; }
-QCheckBox::indicator, QListWidget::indicator {
+QTreeWidget { background: @bg-deep; border: 1px solid @border; outline: none; alternate-background-color: @panel; }
+QTreeWidget::item { padding: 5px 4px; }
+QTreeWidget::item:hover { background: @panel-hover; }
+QTreeWidget::item:selected { background: @accent-strong; color: white; }
+QHeaderView::section { background: @panel; color: @muted; border: none; border-right: 1px solid @border;
+                       padding: 6px 8px; font-weight: 700; }
+
+QCheckBox::indicator, QListWidget::indicator, QTreeWidget::indicator {
     width: 14px; height: 14px; border: 1px solid #4b5463; border-radius: 2px; background: @input;
 }
-QCheckBox::indicator:checked, QListWidget::indicator:checked { background: @accent-strong; border-color: @accent-strong; }
-QCheckBox::indicator:hover, QListWidget::indicator:hover { border-color: @accent; }
+QCheckBox::indicator:checked, QListWidget::indicator:checked, QTreeWidget::indicator:checked { background: @accent-strong; border-color: @accent-strong; }
+QCheckBox::indicator:hover, QListWidget::indicator:hover, QTreeWidget::indicator:hover { border-color: @accent; }
 
 /* ---------------------------------------------------------------- dialogs */
 QDialog { background: @bg; }
