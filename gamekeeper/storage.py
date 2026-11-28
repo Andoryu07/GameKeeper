@@ -82,6 +82,7 @@ class Settings:
     toast_sound: bool = True
     toast_seconds: int = 6
     close_to_tray: bool = True      # closing the window keeps GameKeeper running in the tray
+    collapsed_groups: list[str] = field(default_factory=list)   # sidebar groups folded shut
     tray_hint_shown: bool = False
     backup_dir: str = ""            # empty = data/backups
     last_backup: int = 0

@@ -7,7 +7,9 @@ store client.
 - **Library**: add games one at a time by picking their folder. GameKeeper
   finds the right `.exe` and skips installers, crash handlers and redistributables.
 - **Collections**: make your own lists (Retro, Emulated, Backlog...). A game
-  can be in several. Also built in: Favorites, Recently played and Uncategorized.
+  can be in several. The sidebar groups your games like Steam: Favorites, each
+  collection, then Uncategorized, each with a +/- to expand or collapse it.
+  Click a group's name to show just that group.
 - **Ratings and reviews**: rate games out of 10 stars, half stars included, and write your thoughts.
 - **Playtime**: tracked like Steam does, per game, saved every minute so a
   crash doesn't lose it. Your existing Steam playtime can be imported.

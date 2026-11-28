@@ -21,6 +21,7 @@ from ..storage import AchievementSet, Game, Library, Settings
 from . import style
 from .dialogs import AddGameDialog, ArchiveDialog, EditGameDialog, SettingsDialog
 from .game_page import GamePage
+from .game_tree import GameTree
 from .badge_art import badge_image_path, level_name, level_ring
 from .badges_page import BadgesPage
 from .steam_import import SteamImportDialog
@@ -238,9 +239,9 @@ class MainWindow(QMainWindow):
 
         row = QHBoxLayout()
         row.setSpacing(0)
-        lbl2 = QLabel("COLLECTIONS")
-        lbl2.setObjectName("SectionLabel")
-        row.addWidget(lbl2)
+        self.games_label = QLabel("GAMES")
+        self.games_label.setObjectName("SectionLabel")
+        row.addWidget(self.games_label)
         row.addStretch()
         add = QPushButton("+")
         add.setObjectName("AddCategory")
@@ -249,29 +250,14 @@ class MainWindow(QMainWindow):
         add.clicked.connect(self.new_category)
         row.addWidget(add)
         v.addLayout(row)
-        self.cats = QListWidget()
-        self.cats.setObjectName("SideList")
-        self.cats.setItemDelegate(SidebarDelegate(self.cats))
-        self.cats.setCursor(Qt.PointingHandCursor)
-        self.cats.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.cats.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.cats.customContextMenuRequested.connect(self._category_menu)
-        self.cats.itemClicked.connect(lambda it: self._select_filter(it.data(Qt.UserRole), self.cats))
-        v.addWidget(self.cats)
-
-        self.games_label = QLabel("GAMES")
-        self.games_label.setObjectName("SectionLabel")
-        v.addWidget(self.games_label)
-        self.game_list = QListWidget()
-        self.game_list.setObjectName("SideList")
-        self.game_list.setIconSize(QSize(24, 24))
-        self.game_list.setCursor(Qt.PointingHandCursor)
-        self.game_list.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.game_list.customContextMenuRequested.connect(
-            lambda pos: (it := self.game_list.itemAt(pos)) and self._game_menu(
-                it.data(Qt.UserRole), self.game_list.viewport().mapToGlobal(pos)))
-        self.game_list.itemClicked.connect(lambda it: self.open_game(it.data(Qt.UserRole)))
-        v.addWidget(self.game_list, 1)
+        self.tree = GameTree()
+        self.tree.collapsed = set(self.settings.collapsed_groups)
+        self.tree.open_game.connect(self.open_game)
+        self.tree.show_group.connect(lambda key: self._select_filter(key, None))
+        self.tree.game_menu.connect(self._game_menu)
+        self.tree.group_menu.connect(self._category_menu)
+        self.tree.collapsed_changed.connect(self._save_collapsed)
+        v.addWidget(self.tree, 1)
         return side
 
     def _build_library_page(self) -> QWidget:
@@ -350,64 +336,49 @@ class MainWindow(QMainWindow):
     def refresh_sidebar(self):
         games = self.library.games
         self.views.clear()
-        for key, label, n in (
-            (ALL, "All games", len(games)),
-            (FAVORITES, "Favorites", sum(g.favorite for g in games)),
-            (RECENT, "Recently played", sum(1 for g in games if g.last_played)),
-            (UNCATEGORIZED, "Uncategorized", sum(1 for g in games if not g.categories)),
-        ):
+        for key, label, n in ((ALL, "All games", len(games)),
+                              (RECENT, "Recently played", sum(1 for g in games if g.last_played))):
             it = QListWidgetItem(label)
             it.setData(ROLE_COUNT, n)
             it.setData(Qt.UserRole, key)
             it.setSizeHint(QSize(0, 30))
             self.views.addItem(it)
         self.views.setFixedHeight(self.views.count() * 30 + 4)
-        self.cats.clear()
-        for c in self.library.categories:
-            n = sum(1 for g in games if c in g.categories)
-            it = QListWidgetItem(c)
-            it.setData(ROLE_COUNT, n)
-            it.setData(Qt.UserRole, c)
-            it.setSizeHint(QSize(0, 30))
-            self.cats.addItem(it)
-        if not self.library.categories:
-            it = QListWidgetItem("Click + to make one")
-            it.setFlags(Qt.NoItemFlags)
-            it.setForeground(QColor(style.MUTED))
-            it.setSizeHint(QSize(0, 30))
-            self.cats.addItem(it)
-        self.cats.setFixedHeight(min(self.cats.count(), 8) * 30 + 4)
-        for lst in (self.views, self.cats):
-            for i in range(lst.count()):
-                if lst.item(i).data(Qt.UserRole) == self.current_filter:
-                    lst.setCurrentRow(i)
+        self.views.clearSelection()
+        for i in range(self.views.count()):
+            if self.views.item(i).data(Qt.UserRole) == self.current_filter:
+                self.views.setCurrentRow(i)
+        self.refresh_game_list()
 
-    def refresh_game_list(self, games: list[Game]):
-        """The compact list of games in the sidebar, like Steam's library list."""
-        self.game_list.clear()
+    def _groups(self) -> list[tuple[str, str, list[Game]]]:
+        games = self.library.games
+        favorites = [g for g in games if g.favorite]
+        uncategorized = [g for g in games if not g.categories]
+        groups = [(FAVORITES, "Favorites", favorites)] if favorites else []
+        for c in self.library.categories:      # collections show even while empty
+            groups.append((c, c, [g for g in games if c in g.categories]))
+        if uncategorized:
+            groups.append((UNCATEGORIZED, "Uncategorized", uncategorized))
+        return groups
+
+    def refresh_game_list(self, *_):
+        """The sidebar's game list, grouped by collection like Steam's library."""
+        for g in self.library.games:
+            g.missing = not g.exe or not os.path.exists(g.exe)
         current = self.page.game.id if self.stack.currentIndex() == 1 and self.page.game else None
-        for g in sorted(games, key=lambda g: g.name.lower()):
-            it = QListWidgetItem(QIcon(icon_pixmap(g, 24)), g.name)
-            it.setData(Qt.UserRole, g.id)
-            it.setSizeHint(QSize(0, 34))
-            if g.id in self.sessions:
-                it.setText(f"{g.name}  -  Running")
-                it.setForeground(QColor(style.GREEN))
-            elif getattr(g, "missing", False):
-                it.setForeground(QColor(style.MUTED))
-                it.setToolTip("Game files not found")
-            self.game_list.addItem(it)
-            if g.id == current:
-                it.setSelected(True)
-        self.games_label.setText(f"GAMES ({len(games)})")
+        self.tree.running = set(self.sessions)
+        self.tree.active_group = self.current_filter if self.current_filter not in (ALL, RECENT) else ""
+        self.tree.populate(self._groups(), self.search.text(), current)
+        self.games_label.setText(f"GAMES ({len(self.library.games)})")
 
-    def _select_filter(self, key: str, source: QListWidget):
-        other = self.cats if source is self.views else self.views
-        other.clearSelection()
-        other.setCurrentRow(-1)
+    def _save_collapsed(self, keys: list):
+        self.settings.collapsed_groups = keys
+        self._save_settings_later()
+
+    def _select_filter(self, key: str, source=None):
         self.current_filter = key
         self.show_library()
-        self.refresh_grid()
+        self.refresh_sidebar()
 
     def _filtered(self) -> list[Game]:
         f = self.current_filter
@@ -473,13 +444,13 @@ class MainWindow(QMainWindow):
         self._switch_page(0)
         self._set_nav("library")
         self.refresh_grid()
-        self.game_list.clearSelection()
+        self.tree.clearSelection()
 
     def show_badges(self):
         self.badges_page.refresh(self.library.games)
         self._switch_page(2)
         self._set_nav("badges")
-        self.game_list.clearSelection()
+        self.tree.clearSelection()
 
     def open_badge_tab(self, game_id: str):
         self.open_game(game_id)
@@ -518,9 +489,7 @@ class MainWindow(QMainWindow):
         self._update_running_ui()
         self._switch_page(1)
         self._set_nav("")
-        for i in range(self.game_list.count()):
-            it = self.game_list.item(i)
-            it.setSelected(it.data(Qt.UserRole) == game_id)
+        self.tree.select_game(game_id)
         if game_id not in self.sessions:
             self._sync_unlocks_async(g)
         self._fill_missing_artwork(g)
@@ -547,30 +516,33 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, "New collection", "A collection with that name already exists.")
             self.refresh_sidebar()
 
-    def _category_menu(self, pos):
-        it = self.cats.itemAt(pos)
-        if not it or it.data(Qt.UserRole) is None:
-            m = QMenu(self)
-            m.addAction("New collection...", self.new_category)
-            m.exec(self.cats.viewport().mapToGlobal(pos))
-            return
-        name = it.data(Qt.UserRole)
+    def _category_menu(self, key: str, pos):
+        """Right-click on a group header in the sidebar."""
         m = QMenu(self)
-        ren = m.addAction("Rename...")
+        if key in (FAVORITES, UNCATEGORIZED):
+            m.addAction("New collection...", self.new_category)
+            m.exec(pos)
+            return
+        ren = m.addAction("Rename collection...")
         dele = m.addAction("Delete collection")
-        act = m.exec(self.cats.viewport().mapToGlobal(pos))
+        m.addSeparator()
+        m.addAction("New collection...", self.new_category)
+        act = m.exec(pos)
         if act == ren:
-            new, ok = QInputDialog.getText(self, "Rename collection", "New name:", text=name)
-            if ok and self.library.rename_category(name, new):
-                if self.current_filter == name:
+            new, ok = QInputDialog.getText(self, "Rename collection", "New name:", text=key)
+            if ok and self.library.rename_category(key, new):
+                if self.current_filter == key:
                     self.current_filter = new.strip()
+                if key in self.tree.collapsed:      # keep it collapsed under its new name
+                    self.tree.collapsed.discard(key)
+                    self.tree.collapsed.add(new.strip())
+                    self._save_collapsed(sorted(self.tree.collapsed))
         elif act == dele:
             if QMessageBox.question(self, "Delete collection",
-                                    f"Delete '{name}'? The games stay in your library.") == QMessageBox.Yes:
-                self.library.delete_category(name)
-                if self.current_filter == name:
+                                    f"Delete '{key}'? The games stay in your library.") == QMessageBox.Yes:
+                self.library.delete_category(key)
+                if self.current_filter == key:
                     self.current_filter = ALL
-        self._art_checked: set[str] = set()
         self.refresh_sidebar()
         self.refresh_grid()
 
