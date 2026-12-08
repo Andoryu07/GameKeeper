@@ -170,9 +170,12 @@ class MainWindow(QMainWindow):
         self.level_btn.setText(f"  LEVEL {self._level}" if w > 1050 else "")
         self.add_btn.setText("+  ADD GAME" if w > 1000 else "+  ADD")
         compact = w < 1100
-        for b in self.nav.values():
-            b.setStyleSheet("#NavLink { font-size: 12px; padding: 14px 5px; letter-spacing: 0px; }" if compact else "")
-            b.setMinimumWidth(b.sizeHint().width())
+        if compact != getattr(self, "_nav_compact", None):     # restyling resets hover, so only on change
+            self._nav_compact = compact
+            for b in self.nav.values():
+                b.setStyleSheet("#NavLink { font-size: 12px; padding: 14px 5px; letter-spacing: 0px; }"
+                                if compact else "")
+                b.setMinimumWidth(b.sizeHint().width())
         self.sidebar.setFixedWidth(260 if w > 1100 else 210)
         self.sort.setVisible(w > 900)
         self.cover_slider.setVisible(w > 1000)

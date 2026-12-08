@@ -116,6 +116,8 @@ QPushButton#IconButton {
     padding: 0; min-width: 40px; min-height: 40px; font-size: 16px; border-radius: 20px;
 }
 QPushButton#IconButton:hover { background: #5a6575; }
+QPushButton#IconButton[fav="true"] { color: @gold; }
+QPushButton#IconButton[fav="true"]:hover { color: #ffd36b; }
 QPushButton#Link { background: transparent; border: none; color: @accent; padding: 2px 0; text-align: left; }
 QPushButton#Link:hover { color: @text-bright; }
 
@@ -129,6 +131,7 @@ QPushButton#Link:hover { color: @text-bright; }
 #Tab:hover { color: @text-bright; background: transparent; border-bottom: 2px solid #3d4a5c; }
 #Tab:pressed { padding-top: 10px; padding-bottom: 10px; }
 #Tab:checked { color: @text-bright; border-bottom: 2px solid @accent; }
+#Tab:checked:hover { color: @text-bright; border-bottom: 2px solid @accent; }
 #Card {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #253444, stop:1 @panel);
     border: 1px solid #2b3b4d; border-top-color: #34475c; border-radius: 4px;
@@ -138,6 +141,10 @@ QPushButton#Link:hover { color: @text-bright; }
 #Segmented { background: @bg-deep; border-radius: 3px; }
 #Segmented QPushButton { background: transparent; color: @muted; padding: 5px 12px; border: none; border-radius: 2px; }
 #Segmented QPushButton:hover { color: @text-bright; }
+#Segmented QPushButton:checked:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #44638a, stop:1 #31496a); color: @text-bright;
+}
+#Segmented QPushButton:!checked:hover { background: #26303d; color: @text-bright; }
 #Segmented QPushButton:checked {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3a5574, stop:1 @input); color: @text-bright;
 }

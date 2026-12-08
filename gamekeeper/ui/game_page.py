@@ -21,7 +21,7 @@ from ..runner import format_playtime
 from ..storage import Achievement, AchievementSet, Game
 from . import style
 from .flow import FlowLayout
-from .fx import animate_progress, fade_in
+from .fx import animate_progress, fade_in, repolish
 from . import badge_art
 from .rating import StarRating, format_rating
 
@@ -826,8 +826,10 @@ class GamePage(QWidget):
         else:
             self.stat_rating.hide()
         self.fav_btn.setText("★" if g.favorite else "☆")
-        self.fav_btn.setStyleSheet(f"color: {style.GOLD};" if g.favorite else "")
         self.fav_btn.setToolTip("Remove from favorites" if g.favorite else "Add to favorites")
+        if self.fav_btn.property("fav") != g.favorite:
+            self.fav_btn.setProperty("fav", g.favorite)
+            repolish(self.fav_btn)
         self.flow.invalidate()
 
     def refresh_details(self):

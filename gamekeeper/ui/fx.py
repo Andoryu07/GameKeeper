@@ -16,6 +16,18 @@ from . import style
 GLOW_COLORS = {"Primary": "#47bfff", "Play": "#8ed629", "Locate": "#47bfff"}
 
 
+def repolish(widget: QWidget):
+    """Re-apply the stylesheet after a property change and redraw right away.
+
+    Without this, a button whose look depends on a property (or on being
+    checked) can keep showing its old look while the cursor is over it.
+    """
+    st = widget.style()
+    st.unpolish(widget)
+    st.polish(widget)
+    widget.update()
+
+
 # --------------------------------------------------------------------------- #
 # Hover glow for the main buttons (installed app-wide in app.py)
 # --------------------------------------------------------------------------- #
@@ -60,14 +72,21 @@ class _Glow(QObject):
 
 
 class GlowInstaller(QObject):
-    """Gives every Primary / Play button a glow, including ones in dialogs."""
+    """App-wide button touches, including buttons in dialogs:
+
+    * Primary / Play buttons get the hover glow.
+    * Toggle buttons (filters, currency switches, tabs) redraw the moment they
+      change, instead of waiting for the cursor to leave them.
+    """
 
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Show and isinstance(obj, QPushButton) and not obj.property("_fx"):
+            obj.setProperty("_fx", True)
             color = GLOW_COLORS.get(obj.objectName())
             if color and obj.graphicsEffect() is None:
-                obj.setProperty("_fx", True)
                 _Glow(obj, color)
+            if obj.isCheckable():
+                obj.toggled.connect(lambda _on, b=obj: repolish(b))
         return False
 
 
