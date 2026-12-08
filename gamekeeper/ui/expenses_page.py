@@ -15,6 +15,7 @@ from ..expenses import Expenses
 from ..prices import CURRENCIES, money
 from ..storage import Library
 from . import style
+from .fx import count_up
 from .library_view import icon_pixmap
 
 ROLE = Qt.UserRole + 1
@@ -212,7 +213,10 @@ class ExpensesPage(QWidget):
         self.seg.button(CURRENCIES.index(cur)).setChecked(True)
         games = e.counted(library)
         total, priced, unpriced = e.total(library, cur)
-        self.total.setText(money(total, cur))
+        # count up to the total; switching currency just swaps the number
+        same_cur = getattr(self, "_shown_cur", cur) == cur
+        count_up(self.total, total, lambda v, c=cur: money(v, c), start=None if same_cur else total)
+        self._shown_cur = cur
         if games:
             self.sub.setText(f"{len(games)} game(s) counted at their key-shop historical low (Steam keys)"
                              + (f"  ·  {unpriced} without a price yet" if unpriced else ""))

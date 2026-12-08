@@ -4,13 +4,15 @@ from __future__ import annotations
 import hashlib
 import sys
 
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from .storage import DATA_DIR
+from .ui.fx import GlowInstaller
 from .ui.icon import app_icon, ico_file
 from .ui.main_window import MainWindow
-from .ui.style import STYLESHEET
+from .ui.style import ACCENT, STYLESHEET
 
 # One GameKeeper per data folder: a second launch just brings the first one back.
 SERVER_NAME = "GameKeeper-" + hashlib.sha1(str(DATA_DIR.resolve()).encode()).hexdigest()[:12]
@@ -53,7 +55,13 @@ def run() -> int:
     app.setQuitOnLastWindowClosed(False)    # closing the window can keep it in the tray
     app.setStyle("Fusion")
     app.setStyleSheet(STYLESHEET)
+    pal = app.palette()                   # links in hint text: readable on the dark theme
+    pal.setColor(QPalette.Link, QColor(ACCENT))
+    pal.setColor(QPalette.LinkVisited, QColor(ACCENT))
+    app.setPalette(pal)
     app.setWindowIcon(app_icon())
+    app._fx = GlowInstaller(app)
+    app.installEventFilter(app._fx)       # hover glow on the main buttons, everywhere
     win = MainWindow()
     win._server = _listen(win)
     win.show()

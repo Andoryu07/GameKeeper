@@ -5,7 +5,7 @@ import datetime as dt
 import os
 import time
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QColor, QFont, QLinearGradient, QPainter, QPixmap, QStandardItem, QStandardItemModel,
 )
@@ -21,6 +21,7 @@ from ..runner import format_playtime
 from ..storage import Achievement, AchievementSet, Game
 from . import style
 from .flow import FlowLayout
+from .fx import animate_progress, fade_in
 from . import badge_art
 from .rating import StarRating, format_rating
 
@@ -87,7 +88,13 @@ def _stamp(path) -> tuple:
 
 
 class Hero(QWidget):
-    """Banner artwork with the game's logo (or its name) in the corner."""
+    """Banner artwork with the game's logo (or its name) in the corner.
+
+    When a game opens, the artwork settles from a slight zoom and the logo
+    fades in.
+    """
+
+    ZOOM = 1.07
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -96,6 +103,19 @@ class Hero(QWidget):
         self.logo = QPixmap()
         self.title = ""
         self._key = None
+        self._t = 1.0                     # 0 -> 1 as the opening animation plays
+        self._anim = QVariantAnimation(self, duration=1100, easingCurve=QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._step)
+
+    def _step(self, v):
+        self._t = float(v)
+        self.update()
+
+    def play_intro(self):
+        self._anim.stop()
+        self._anim.setStartValue(0.0)
+        self._anim.setEndValue(1.0)
+        self._anim.start()
 
     def set_game(self, game: Game):
         """Load the game's banner and logo; reloads only when the files changed."""
@@ -107,6 +127,7 @@ class Hero(QWidget):
             self.pm = QPixmap(str(hero)) if hero.exists() else QPixmap()
             self.logo = QPixmap(str(game.logo_path)) if game.logo_path.exists() else QPixmap()
             self._scaled = QPixmap()
+            self.play_intro()
         self.update()
 
     def resizeEvent(self, e):
@@ -119,16 +140,22 @@ class Hero(QWidget):
         r = self.rect()
         p.fillRect(r, QColor(style.BG_DEEP))
         if not self.pm.isNull():
-            if self._scaled.isNull():
-                self._scaled = self.pm.scaled(r.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            if self._scaled.isNull():    # scaled once, a little oversized for the zoom
+                big = r.size() * self.ZOOM
+                self._scaled = self.pm.scaled(big, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
             pm = self._scaled
-            p.drawPixmap(0, 0, pm, (pm.width() - r.width()) // 2, (pm.height() - r.height()) // 3,
-                         r.width(), r.height())
+            zoom = self.ZOOM - (self.ZOOM - 1.0) * self._t          # 1.07 -> 1.0
+            w, h = pm.width() * zoom / self.ZOOM, pm.height() * zoom / self.ZOOM
+            p.save()
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawPixmap(QRectF((r.width() - w) / 2, (r.height() - h) / 3, w, h), pm, QRectF(pm.rect()))
+            p.restore()
         g = QLinearGradient(0, 0, 0, r.height())
         g.setColorAt(0, QColor(0, 0, 0, 30))
         g.setColorAt(0.6, QColor(0, 0, 0, 60))
         g.setColorAt(1, QColor(0, 0, 0, 170))
         p.fillRect(r, g)
+        p.setOpacity(min(1.0, 0.2 + self._t * 1.4))     # logo / title fade in
         if not self.logo.isNull():
             max_w = min(r.width() * 0.42, 460)
             max_h = r.height() * 0.5
@@ -361,7 +388,8 @@ class GamePage(QWidget):
         backbtn = QPushButton("‹  Back")
         backbtn.setToolTip("Back to library (Esc)")
         backbtn.setCursor(Qt.PointingHandCursor)
-        backbtn.setStyleSheet("QPushButton { background: rgba(0,0,0,120); color: white; padding: 6px 12px; }"
+        backbtn.setStyleSheet("QPushButton { background: rgba(0,0,0,120); color: white; padding: 6px 12px; "
+                              "border: none; border-radius: 3px; }"
                               "QPushButton:hover { background: rgba(0,0,0,190); }")
         backbtn.clicked.connect(self.back)
         hl.addWidget(backbtn, 0, Qt.AlignLeft)
@@ -427,7 +455,7 @@ class GamePage(QWidget):
             tl.addWidget(b)
         tl.addStretch()
         self.tab_group.button(0).setChecked(True)
-        self.tab_group.idClicked.connect(lambda i: self.pages.setCurrentIndex(i))
+        self.tab_group.idClicked.connect(self._switch_tab)
         outer.addWidget(tabs)
 
         self.pages = QStackedWidget()
@@ -658,8 +686,7 @@ class GamePage(QWidget):
                 self.craft_btn.setText("MAX LEVEL")
                 self.craft_btn.setEnabled(False)
             else:
-                self.badge_bar.setMaximum(max(prog.next_cost, 1))
-                self.badge_bar.setValue(max(0, min(prog.available, prog.next_cost)))
+                animate_progress(self.badge_bar, max(0, min(prog.available, prog.next_cost)), max(prog.next_cost, 1))
                 self.craft_btn.setText(f"CRAFT LEVEL {lvl + 1}  \u00b7  {prog.next_cost} PTS")
                 self.craft_btn.setEnabled(prog.can_craft)
                 self.craft_btn.setToolTip("" if prog.can_craft else
@@ -724,6 +751,11 @@ class GamePage(QWidget):
         v.addStretch()
         return scroll
 
+    def _switch_tab(self, i: int):
+        if self.pages.currentIndex() != i:
+            self.pages.setCurrentIndex(i)
+            fade_in(self.pages.currentWidget(), ms=180, rise=8)
+
     # ------------------------------------------------------------------ #
     # responsive layout
     # ------------------------------------------------------------------ #
@@ -783,8 +815,7 @@ class GamePage(QWidget):
         self.stat_time.value.setText(t)
         if g.achievements_total:
             self.stat_ach.value.setText(f"{g.achievements_unlocked}/{g.achievements_total}")
-            self.stat_ach.bar.setMaximum(g.achievements_total)
-            self.stat_ach.bar.setValue(g.achievements_unlocked)
+            animate_progress(self.stat_ach.bar, g.achievements_unlocked, g.achievements_total)
             self.stat_ach.bar.show()
             self.stat_ach.show()
         else:
@@ -881,8 +912,7 @@ class GamePage(QWidget):
         excl_btn.setText(f"Excluded ({a.excluded_count})")
         if a.excluded_count == 0 and self.seg.checkedId() == 3:
             self.seg.button(0).setChecked(True)
-        self.bar.setMaximum(max(a.total, 1))
-        self.bar.setValue(a.unlocked_count)
+        animate_progress(self.bar, a.unlocked_count, max(a.total, 1))
         if self.tracked:
             text = "Automatic unlocks: on (" + ", ".join(tracking.describe(g)) + ")."
             if self.manual:

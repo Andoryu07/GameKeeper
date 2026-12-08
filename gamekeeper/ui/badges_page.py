@@ -8,6 +8,7 @@ from .. import badges
 from ..storage import Game
 from . import badge_art, style
 from .flow import FlowLayout
+from .fx import animate_progress, count_up
 
 
 class BadgeCard(QWidget):
@@ -112,9 +113,8 @@ class BadgesPage(QWidget):
         level, into, need = badges.profile_level(xp)
         self.ring.setPixmap(badge_art.level_ring(level, 84))
         self.level_label.setText(f"GameKeeper level {level}")
-        self.xp_label.setText(f"{xp} XP  ·  {need - into} XP to level {level + 1}")
-        self.xp_bar.setMaximum(need)
-        self.xp_bar.setValue(into)
+        count_up(self.xp_label, xp, lambda v, n=need - into, lv=level: f"{int(v)} XP  \u00b7  {n} XP to level {lv + 1}")
+        animate_progress(self.xp_bar, into, need, ms=800)
         crafted = sum(min(g.badge_level, badges.MAX_LEVEL) for g in games)
         maxed = sum(1 for g in games if g.badge_level >= badges.MAX_LEVEL)
         self.summary.setText(f"{crafted} badge level(s) crafted  ·  {maxed} badge(s) at max level")

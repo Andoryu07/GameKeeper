@@ -6,10 +6,10 @@ import subprocess
 import sys
 import time
 
-from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
     QApplication, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QStackedWidget,
     QStyle, QSystemTrayIcon,
     QStyledItemDelegate, QVBoxLayout, QWidget,
@@ -21,6 +21,7 @@ from ..runner import GameSession
 from ..storage import AchievementSet, Game, Library, Settings
 from . import style
 from .dialogs import AddGameDialog, ArchiveDialog, EditGameDialog, SettingsDialog
+from .fx import NavButton, fade_in
 from .game_page import GamePage
 from .game_tree import GameTree
 from .badge_art import badge_image_path, level_name, level_ring
@@ -158,17 +159,7 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex() == index:
             return
         self.stack.setCurrentIndex(index)
-        w = self.stack.currentWidget()
-        eff = QGraphicsOpacityEffect(w)
-        w.setGraphicsEffect(eff)
-        anim = QPropertyAnimation(eff, b"opacity", w)
-        anim.setDuration(160)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.OutCubic)
-        anim.finished.connect(lambda: w.setGraphicsEffect(None))   # effects slow painting; drop it after
-        anim.start()
-        self._page_anim = anim
+        fade_in(self.stack.currentWidget())
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -211,13 +202,11 @@ class MainWindow(QMainWindow):
                                  ("badges", "BADGES", self.show_badges),
                                  ("archive", "ARCHIVE", self.open_archive),
                                  ("settings", "SETTINGS", self.open_settings)):
-            b = QPushButton(label)
-            b.setObjectName("NavLink")
-            b.setCursor(Qt.PointingHandCursor)
+            b = NavButton(label)
             b.clicked.connect(slot)
             self.nav[key] = b
             h.addWidget(b)
-        self.nav["library"].setProperty("active", True)
+        self.nav["library"].set_active(True)
         h.addStretch()
         self.level_btn = QPushButton()
         self.level_btn.setObjectName("LevelButton")
@@ -466,9 +455,8 @@ class MainWindow(QMainWindow):
 
     def _set_nav(self, key: str):
         for k, b in self.nav.items():
-            b.setProperty("active", k == key)
-            b.style().unpolish(b)
-            b.style().polish(b)
+            if b._active != (k == key):
+                b.set_active(k == key)
 
     def show_library(self):
         self._switch_page(0)

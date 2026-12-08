@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import hashlib
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QRect, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QColor, QFont, QImageReader, QLinearGradient, QPainter, QPainterPath, QPixmap, QStandardItem,
     QStandardItemModel,
 )
-from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
+from PySide6.QtWidgets import QListView, QStyledItemDelegate
 
 from ..runner import format_playtime
 from ..storage import Game
@@ -113,14 +113,20 @@ class GameDelegate(QStyledItemDelegate):
         r = option.rect
         x = r.x() + (r.width() - COVER_W) // 2
         cover = QRect(x, r.y() + 6, COVER_W, COVER_H)
-        hovered = option.state & QStyle.State_MouseOver
+        lift = self.view.hover_level(index.row())          # 0..1, animated
+        hovered = lift > 0.5
         running = game.id in self.view.running
         missing = getattr(game, "missing", False)
+        cover.translate(0, -round(4 * lift))               # covers rise a little on hover
 
-        if hovered:   # soft glow like Steam's hovered capsules
-            p.setPen(Qt.NoPen)
-            for i, a in ((6, 18), (3, 40)):
-                p.setBrush(QColor(102, 192, 244, a))
+        # soft shadow under every cover
+        p.setPen(Qt.NoPen)
+        for i, a in ((5, 22), (2, 45)):
+            p.setBrush(QColor(0, 0, 0, a))
+            p.drawRoundedRect(cover.adjusted(-i, -i + 4, i, i + 4), 4 + i, 4 + i)
+        if lift > 0.01:   # glow like Steam's hovered capsules, growing with the hover
+            for i, a in ((8, 16), (4, 34), (2, 50)):
+                p.setBrush(QColor(102, 192, 244, int(a * lift)))
                 p.drawRoundedRect(cover.adjusted(-i, -i, i, i), 4 + i, 4 + i)
 
         path = QPainterPath()
@@ -129,8 +135,8 @@ class GameDelegate(QStyledItemDelegate):
         p.drawPixmap(cover, cover_pixmap(game, COVER_W, COVER_H))
         if missing:
             p.fillRect(cover, QColor(15, 18, 24, 170))
-        if hovered:
-            p.fillRect(cover, QColor(255, 255, 255, 18))
+        if lift > 0.01:
+            p.fillRect(cover, QColor(255, 255, 255, int(20 * lift)))
 
         # status strip along the top
         strip = None
@@ -208,6 +214,9 @@ class LibraryView(QListView):
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.cover_w, self.cover_h = DEFAULT_COVER_W, int(DEFAULT_COVER_W * 1.5)
         self.running: set[str] = set()
+        self._levels: dict[int, float] = {}
+        self._anims: dict[int, QVariantAnimation] = {}
+        self._hover_row = -1
         self.model_ = QStandardItemModel(self)
         self.setModel(self.model_)
         self.setItemDelegate(GameDelegate(self))
@@ -216,6 +225,44 @@ class LibraryView(QListView):
         self.setCursor(Qt.PointingHandCursor)
         self.customContextMenuRequested.connect(self._ctx)
 
+    # -- hover animation ----------------------------------------------------
+    def hover_level(self, row: int) -> float:
+        return self._levels.get(row, 0.0)
+
+    def _hover_to(self, row: int, target: float):
+        anim = self._anims.get(row)
+        if anim is None:
+            anim = QVariantAnimation(self, duration=200, easingCurve=QEasingCurve.OutCubic)
+            anim.valueChanged.connect(lambda v, r=row: self._hover_step(r, float(v)))
+            self._anims[row] = anim
+        anim.stop()
+        anim.setStartValue(self._levels.get(row, 0.0))
+        anim.setEndValue(target)
+        anim.start()
+
+    def _hover_step(self, row: int, v: float):
+        self._levels[row] = v
+        idx = self.model_.index(row, 0)
+        if idx.isValid():
+            self.viewport().update(self.visualRect(idx).adjusted(-12, -12, 12, 12))
+
+    def mouseMoveEvent(self, e):
+        idx = self.indexAt(e.position().toPoint())
+        row = idx.row() if idx.isValid() else -1
+        if row != self._hover_row:
+            if self._hover_row >= 0:
+                self._hover_to(self._hover_row, 0.0)
+            if row >= 0:
+                self._hover_to(row, 1.0)
+            self._hover_row = row
+        super().mouseMoveEvent(e)
+
+    def leaveEvent(self, e):
+        if self._hover_row >= 0:
+            self._hover_to(self._hover_row, 0.0)
+        self._hover_row = -1
+        super().leaveEvent(e)
+
     def set_cover_size(self, w: int):
         self.cover_w, self.cover_h = w, int(w * 1.5)
         self.setGridSize(QSize())
@@ -223,6 +270,10 @@ class LibraryView(QListView):
         self.viewport().update()
 
     def set_games(self, games: list[Game]):
+        for anim in self._anims.values():
+            anim.stop()
+        self._levels.clear()
+        self._hover_row = -1
         self.model_.clear()
         for g in games:
             it = QStandardItem()
