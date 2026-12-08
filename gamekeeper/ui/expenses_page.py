@@ -162,13 +162,26 @@ class ExpensesPage(QWidget):
         h.addLayout(side)
         v.addWidget(head)
 
+        self.old_box = QWidget()
+        ob = QHBoxLayout(self.old_box)
+        ob.setContentsMargins(0, 0, 0, 0)
+        self.old_label = QLabel()
+        self.old_label.setWordWrap(True)
+        self.old_label.setStyleSheet(f"color: {style.GOLD};")
+        self.old_btn = QPushButton("Re-check with Steam prices only")
+        self.old_btn.clicked.connect(lambda: self.fetch_requested.emit(self._old_ids))
+        ob.addWidget(self.old_label, 1)
+        ob.addWidget(self.old_btn)
+        v.addWidget(self.old_box)
+        self._old_ids: list[str] = []
+
         self.colls_label = QLabel()
         self.colls_label.setTextFormat(Qt.RichText)
         self.colls_label.setWordWrap(True)
         v.addWidget(self.colls_label)
 
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Game", "Counted via", "Historical low", "Priced on", "Source"])
+        self.tree.setHeaderLabels(["Game", "Counted via", "Price", "Priced on", "Source"])
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.tree.setAlternatingRowColors(True)
@@ -201,10 +214,15 @@ class ExpensesPage(QWidget):
         total, priced, unpriced = e.total(library, cur)
         self.total.setText(money(total, cur))
         if games:
-            self.sub.setText(f"{len(games)} game(s) counted at their historical low (key shops included)"
+            self.sub.setText(f"{len(games)} game(s) counted at their key-shop historical low (Steam keys)"
                              + (f"  ·  {unpriced} without a price yet" if unpriced else ""))
         else:
             self.sub.setText("Choose the games or collections you didn't pay for.")
+        counted_ids = {g.id for g in games}
+        self._old_ids = [gid for gid in e.old_style() if gid in counted_ids]
+        self.old_label.setText(f"{len(self._old_ids)} game(s) were priced from an official-store low, which may "
+                               "come from Epic, GOG or other stores rather than Steam.")
+        self.old_box.setVisible(bool(self._old_ids))
         self.fetch_btn.setVisible(unpriced > 0)
         self.fetch_btn.setText(f"Get {unpriced} missing price(s)")
 

@@ -1,10 +1,12 @@
 """Expenses: what the games you didn't buy would have cost.
 
 You pick games and/or whole collections. Each counted game is valued at its
-historical low (key shops included) from gg.deals, fetched once when the game
-is first counted and then frozen, together with its USD and CZK equivalent at
-that day's exchange rate. Prices never change afterwards unless you re-fetch
-or edit them yourself.
+key-shop historical low from gg.deals (key shops sell Steam keys), so free
+giveaways and sales on Epic, GOG and other stores don't count. Games no key
+shop sells fall back to their current Steam store price. The price is fetched
+once when the game is first counted and then frozen, together with its USD
+and CZK equivalent at that day's exchange rate. Prices never change afterwards
+unless you re-fetch or edit them yourself.
 
 Stored in data/expenses.json.
 """
@@ -12,7 +14,7 @@ from __future__ import annotations
 
 import time
 
-from .prices import CURRENCIES, PriceError, eur_rates, from_eur, historical_lows
+from .prices import CURRENCIES, PriceError, eur_rates, from_eur, historical_lows, steam_prices
 from .storage import DATA_DIR, Game, Library, read_json, write_json
 
 FILE = DATA_DIR / "expenses.json"
@@ -76,23 +78,28 @@ class Expenses:
         rates = eur_rates()
         now = int(time.time())
         for g in steam_games:
-            info = lows.get(g.appid)
-            if not info:
+            info = lows.get(g.appid) or {}
+            eur = info.get("keyshops")           # Steam keys only; official-store lows include Epic/GOG
+            source, url = "Key-shop historical low (gg.deals)", info.get("url", "")
+            if eur is not None and info.get("currency", "EUR") != "EUR":
+                rate = rates.get(info["currency"])      # gg.deals answered in another currency
+                eur = eur / rate if rate else None
+            if eur is None:
+                steam = steam_prices(g.appid)
+                eur = steam["current"].get("EUR")
+                source, url = "Steam store price (no key-shop low)", f"https://store.steampowered.com/app/{g.appid}/"
+                if steam["free"]:
+                    eur, source = 0.0, "Free on Steam"
+            if eur is None:
                 result["not_found"].append(g.name)
                 continue
-            eur = info["low"]
-            if info.get("currency", "EUR") != "EUR":
-                # gg.deals answered in another currency: convert it back to EUR first
-                rate = rates.get(info["currency"])
-                if not rate:
-                    result["not_found"].append(g.name)
-                    continue
-                eur = eur / rate
-            source = "key shop" if info.get("keyshops") is not None and info["low"] == info["keyshops"] else "store"
-            self.prices[g.id] = {**from_eur(round(eur, 2), rates), "added": now,
-                                 "source": f"gg.deals historical low ({source})", "url": info.get("url", "")}
+            self.prices[g.id] = {**from_eur(round(eur, 2), rates), "added": now, "source": source, "url": url}
             result["priced"] += 1
         return result
+
+    def old_style(self) -> list[str]:
+        """Games priced before Steam-only pricing, possibly from an Epic/GOG low."""
+        return [gid for gid, p in self.prices.items() if "(store)" in p.get("source", "")]
 
 
 __all__ = ["Expenses", "PriceError", "CURRENCIES"]

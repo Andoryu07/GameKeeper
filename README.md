@@ -151,7 +151,9 @@ Right-click a game to open it on Steam, refresh its price, remove it, or
 **EXPENSES** (top bar) shows how much you saved by not buying games.
 **Choose games...** lets you tick whole collections (games added to them later
 count too) and individual games. Each counted game is valued at its
-**historical low price, key shops included**, from gg.deals. The price is
+**key-shop historical low** from gg.deals. Key shops sell Steam keys, so
+giveaways and sales on Epic, GOG and other stores don't count; games no key
+shop sells fall back to their current Steam store price. The price is
 fetched once when the game is first counted, and its USD and CZK value is
 frozen at that day's exchange rate, so totals never drift. Right-click a game
 to set its price by hand (e.g. games not on Steam) or to fetch today's
