@@ -1,6 +1,7 @@
 """Daily zip backups of everything that can't be downloaded again.
 
-Each backup holds the library (playtime, categories, ratings, reviews),
+Each backup holds the library (playtime, categories, ratings, reviews), the
+wishlist, expenses,
 settings, and every game's achievement record, including archived games.
 Covers and icons are left out; they can be pulled from Steam again.
 """
@@ -25,7 +26,7 @@ def make_backup(settings: Settings) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / time.strftime("gamekeeper-%Y-%m-%d_%H-%M-%S.zip")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in (LIBRARY_FILE, SETTINGS_FILE):
+        for f in (LIBRARY_FILE, SETTINGS_FILE, DATA_DIR / "wishlist.json", DATA_DIR / "expenses.json"):
             if f.exists():
                 z.write(f, f.relative_to(DATA_DIR))
         for base in (GAMES_DIR, ARCHIVE_DIR):

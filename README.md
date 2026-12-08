@@ -136,6 +136,30 @@ To use your own images (handy for retro and non-Steam games), use
 **⚙ → Artwork → Set custom cover / background / logo / icon**. Custom artwork
 is never overwritten by Steam data; **Use Steam artwork again** undoes it.
 
+## Wishlist
+
+**WISHLIST** (top bar) keeps games you'd like. **+ ADD TO WISHLIST** searches
+Steam; each game is listed with its icon, the date you added it and its
+regular Steam price (plus the sale price when it's discounted). Search by name,
+sort by date, name, price or discount, and switch between EUR, USD and CZK
+(Steam sells in EUR in Czechia, so CZK is converted at the day's ECB rate).
+Right-click a game to open it on Steam, refresh its price, remove it, or
+**Move to library** once you've got it.
+
+## Expenses
+
+**EXPENSES** (top bar) shows how much you saved by not buying games.
+**Choose games...** lets you tick whole collections (games added to them later
+count too) and individual games. Each counted game is valued at its
+**historical low price, key shops included**, from gg.deals. The price is
+fetched once when the game is first counted, and its USD and CZK value is
+frozen at that day's exchange rate, so totals never drift. Right-click a game
+to set its price by hand (e.g. games not on Steam) or to fetch today's
+historical low on purpose.
+
+This needs a free gg.deals API key (create a gg.deals account and get it at
+<https://gg.deals/api/>) under **Settings → Prices**.
+
 ## Badges and your GameKeeper level
 
 Every game has a 5-level badge. Games with Steam trading cards use their real
@@ -252,6 +276,9 @@ gamekeeper/
   shortcut.py           creating desktop / Start menu shortcuts
   backup.py             daily zip backups of your records
   badges.py             achievement points, badge levels, profile XP
+  wishlist.py           the wishlist and its Steam prices
+  expenses.py           what counts toward expenses, frozen historical lows
+  prices.py             Steam prices, gg.deals historical lows, exchange rates
   ui/                   the Qt interface
   ui/theme.qss          all colours and styling (Qt's CSS)
 ```

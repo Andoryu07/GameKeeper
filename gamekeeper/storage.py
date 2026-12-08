@@ -78,6 +78,8 @@ def _from_dict(cls, data: dict):
 class Settings:
     steam_api_key: str = ""
     steam_id: str = ""              # SteamID64 or custom profile name
+    ggdeals_api_key: str = ""       # for historical low prices (Expenses)
+    price_currency: str = "EUR"     # currency shown on the wishlist
     language: str = "english"
     toast_sound: bool = True
     toast_seconds: int = 6

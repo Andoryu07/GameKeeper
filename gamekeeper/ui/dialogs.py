@@ -442,6 +442,17 @@ class SettingsDialog(QDialog):
             f2.addRow("", test)
         lay.addWidget(box2)
 
+        boxp = QGroupBox("Prices (Expenses)")
+        fp = QFormLayout(boxp)
+        self.gg_key = QLineEdit(settings.ggdeals_api_key)
+        self.gg_key.setEchoMode(QLineEdit.Password)
+        self.gg_key.setPlaceholderText("Your gg.deals API key")
+        fp.addRow("gg.deals API key", self.gg_key)
+        fp.addRow("", _hint('Used to look up historical low prices, key shops included, for the Expenses page. '
+                            'Get a free key with a gg.deals account at '
+                            '<a href="https://gg.deals/api/">gg.deals/api</a>. Keep it private.'))
+        lay.addWidget(boxp)
+
         boxb = QGroupBox("Backups")
         fb = QFormLayout(boxb)
         brow = QHBoxLayout()
@@ -532,6 +543,7 @@ class SettingsDialog(QDialog):
         s.toast_seconds = self.secs.value()
         s.backup_dir = self.backup_dir.text().strip()
         s.close_to_tray = self.tray.isChecked()
+        s.ggdeals_api_key = self.gg_key.text().strip()
         s.save()
         super().accept()
 

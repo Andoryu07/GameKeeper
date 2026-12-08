@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import backup, badges, shortcut, steam, tracking
+from .. import wishlist as wishlist_mod
 from ..runner import GameSession
 from ..storage import AchievementSet, Game, Library, Settings
 from . import style
@@ -24,6 +25,8 @@ from .game_page import GamePage
 from .game_tree import GameTree
 from .badge_art import badge_image_path, level_name, level_ring
 from .badges_page import BadgesPage
+from .expenses_page import ChooseDialog, ExpensesPage
+from .wishlist_page import AddWishDialog, WishlistPage
 from .steam_import import SteamImportDialog
 from .icon import app_icon, app_pixmap
 from .library_view import LibraryView, icon_pixmap
@@ -86,6 +89,19 @@ class MainWindow(QMainWindow):
         self.badges_page = BadgesPage()
         self.badges_page.open_badge.connect(self.open_badge_tab)
         self.stack.addWidget(self.badges_page)
+        self.wish_page = WishlistPage()
+        self.wish_page.set_currency(self.settings.price_currency)
+        self.wish_page.add_requested.connect(self.add_to_wishlist)
+        self.wish_page.refresh_requested.connect(self.refresh_wish_prices)
+        self.wish_page.to_library.connect(self.wish_to_library)
+        self.wish_page.removed.connect(self.remove_from_wishlist)
+        self.wish_page.currency_changed.connect(self._wish_currency)
+        self.stack.addWidget(self.wish_page)            # index 3
+        self.exp_page = ExpensesPage()
+        self.exp_page.choose_requested.connect(self.choose_expenses)
+        self.exp_page.fetch_requested.connect(self.fetch_expense_prices)
+        self.exp_page.changed.connect(lambda: self.exp_page.refresh(self.library))
+        self.stack.addWidget(self.exp_page)             # index 4
         body.addWidget(self.stack, 1)
         outer.addLayout(body, 1)
         self.page.session_start_fn = lambda gid: self.sessions[gid].started_at if gid in self.sessions else 0.0
@@ -120,7 +136,7 @@ class MainWindow(QMainWindow):
     def _escape(self):
         if self.focusWidget() in (self.search, self.page.search) and self.focusWidget().text():
             self.focusWidget().clear()
-        elif self.stack.currentIndex() in (1, 2):
+        elif self.stack.currentIndex() in (1, 2, 3, 4):
             self.show_library()
 
     def _offer_shortcut(self):
@@ -157,6 +173,15 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         w = self.width()
+        # the top bar: shorten things as the window narrows
+        self.wordmark.setVisible(w > 1250)
+        self.import_btn.setText("IMPORT FROM STEAM" if w > 1150 else "IMPORT")
+        self.level_btn.setText(f"  LEVEL {self._level}" if w > 1050 else "")
+        self.add_btn.setText("+  ADD GAME" if w > 1000 else "+  ADD")
+        compact = w < 1100
+        for b in self.nav.values():
+            b.setStyleSheet("#NavLink { font-size: 12px; padding: 14px 5px; letter-spacing: 0px; }" if compact else "")
+            b.setMinimumWidth(b.sizeHint().width())
         self.sidebar.setFixedWidth(260 if w > 1100 else 210)
         self.sort.setVisible(w > 900)
         self.cover_slider.setVisible(w > 1000)
@@ -176,10 +201,13 @@ class MainWindow(QMainWindow):
         h.addWidget(logo)
         mark = QLabel("GAMEKEEPER")
         mark.setObjectName("Wordmark")
+        self.wordmark = mark
         h.addWidget(mark)
         h.addSpacing(26)
         self.nav: dict[str, QPushButton] = {}
         for key, label, slot in (("library", "LIBRARY", self.show_library),
+                                 ("wishlist", "WISHLIST", self.show_wishlist),
+                                 ("expenses", "EXPENSES", self.show_expenses),
                                  ("badges", "BADGES", self.show_badges),
                                  ("archive", "ARCHIVE", self.open_archive),
                                  ("settings", "SETTINGS", self.open_settings)):
@@ -202,12 +230,14 @@ class MainWindow(QMainWindow):
         h.addWidget(self.level_btn)
         h.addSpacing(8)
         imp = QPushButton("IMPORT FROM STEAM")
+        self.import_btn = imp
         imp.setToolTip("Pick games from your Steam account to import, with achievements and playtime")
         imp.setCursor(Qt.PointingHandCursor)
         imp.clicked.connect(self.import_steam_library)
         h.addWidget(imp)
         h.addSpacing(6)
         add = QPushButton("+  ADD GAME")
+        self.add_btn = add
         add.setObjectName("Primary")
         add.setToolTip("Add a game (Ctrl+N)")
         add.setCursor(Qt.PointingHandCursor)
@@ -446,6 +476,158 @@ class MainWindow(QMainWindow):
         self.refresh_grid()
         self.tree.clearSelection()
 
+    # ------------------------------------------------------------------ #
+    # wishlist
+    # ------------------------------------------------------------------ #
+    def show_wishlist(self):
+        self.wish_page.reload()
+        self._switch_page(3)
+        self._set_nav("wishlist")
+        self.tree.clearSelection()
+        unpriced = [i.appid for i in self.wish_page.wishlist.items if not i.priced_at]
+        if unpriced:
+            self.refresh_wish_prices(unpriced)
+
+    def add_to_wishlist(self):
+        dlg = AddWishDialog(self)
+        if not dlg.exec():
+            return
+        appid, name = dlg.linker.appid, dlg.linker.app_name
+        if not appid:
+            QMessageBox.information(self, "Add to wishlist", "Search for the game and pick it from the results.")
+            return
+        owned = next((g for g in self.library.games if g.appid == appid), None)
+        if owned and QMessageBox.question(self, "Add to wishlist",
+                                          f"{owned.name} is already in your library. Add it anyway?") != QMessageBox.Yes:
+            return
+        if not self.wish_page.wishlist.add(appid, name):
+            QMessageBox.information(self, "Add to wishlist", f"{name} is already on your wishlist.")
+            return
+        self.wish_page.refresh()
+        self.refresh_wish_prices([appid])
+
+    def refresh_wish_prices(self, appids: list):
+        wl = self.wish_page.wishlist
+        items = [i for i in wl.items if i.appid in set(appids)]
+        if not items:
+            return
+
+        def job(progress):
+            for n, item in enumerate(items, 1):
+                wishlist_mod.fetch_details(item)
+                progress(n, len(items))
+            return len(items)
+
+        def step(done, total):
+            self.statusBar().showMessage(f"Getting wishlist prices: {done}/{total}")
+            self.wish_page.delegate.forget(items[done - 1].appid)
+            self.wish_page.refresh()
+
+        def finished(n):
+            wl.save()
+            self.wish_page.refresh()
+            self.statusBar().showMessage(f"Updated prices for {n} wishlist game(s).", 5000)
+
+        run_async(job, finished, lambda e: self._error("Wishlist prices", e), step)
+
+    def remove_from_wishlist(self, appid: int):
+        item = self.wish_page.wishlist.get(appid)
+        if item and QMessageBox.question(self, "Remove from wishlist",
+                                         f"Remove {item.name} from your wishlist?") == QMessageBox.Yes:
+            self.wish_page.wishlist.remove(appid)
+            self.wish_page.refresh()
+
+    def wish_to_library(self, appid: int):
+        item = self.wish_page.wishlist.get(appid)
+        if not item:
+            return
+        g = next((x for x in self.library.games if x.appid == appid), None)
+        if g is None:
+            g = Game(name=item.name, exe="", appid=appid)
+            self.library.add(g)
+        self.wish_page.wishlist.remove(appid)
+        self.refresh_sidebar()
+        self.refresh_grid()
+        self.open_game(g.id)
+        self.fetch_steam_data(g.id)
+        self.statusBar().showMessage(f"{g.name} moved from your wishlist to your library. Use Locate game "
+                                     "once it's installed.", 8000)
+
+    def _wish_currency(self, cur: str):
+        self.settings.price_currency = cur
+        self._save_settings_later()
+
+    # ------------------------------------------------------------------ #
+    # expenses
+    # ------------------------------------------------------------------ #
+    def show_expenses(self):
+        self.exp_page.refresh(self.library)
+        self._switch_page(4)
+        self._set_nav("expenses")
+        self.tree.clearSelection()
+        missing = self.exp_page.expenses.missing_prices(self.library)
+        tried = getattr(self, "_exp_tried", set())
+        todo = [g.id for g in missing if g.appid and g.id not in tried]
+        if todo and self.settings.ggdeals_api_key:
+            self.fetch_expense_prices(todo, quiet=True)
+
+    def choose_expenses(self):
+        e = self.exp_page.expenses
+        dlg = ChooseDialog(self.library, e, self)
+        if not dlg.exec():
+            return
+        e.collections, e.game_ids = dlg.chosen()
+        e.save()
+        self.exp_page.refresh(self.library)
+        missing = [g.id for g in e.missing_prices(self.library) if g.appid]
+        if missing:
+            self.fetch_expense_prices(missing)
+
+    def fetch_expense_prices(self, game_ids: list, quiet: bool = False):
+        e = self.exp_page.expenses
+        if not self.settings.ggdeals_api_key:
+            QMessageBox.information(
+                self, "Expenses",
+                "Historical lows come from gg.deals, which needs a free API key.\n\n"
+                "Create a gg.deals account, get your key at gg.deals/api, and add it under "
+                "Settings \u2192 Prices.")
+            self.open_settings()
+            if not self.settings.ggdeals_api_key:
+                return
+        if getattr(self, "_exp_fetching", False):
+            return
+        games = ([self.library.get(i) for i in game_ids if self.library.get(i)] if game_ids
+                 else e.missing_prices(self.library))
+        games = [g for g in games if g.appid]
+        if not games:
+            if not quiet:
+                QMessageBox.information(self, "Expenses", "The games without a price aren't linked to Steam. "
+                                        "Right-click one and choose 'Set price by hand'.")
+            return
+        self._exp_tried = getattr(self, "_exp_tried", set()) | {g.id for g in games}
+        self._exp_fetching = True
+        key = self.settings.ggdeals_api_key
+        self.statusBar().showMessage(f"Getting historical lows for {len(games)} game(s) from gg.deals...")
+
+        def finished(result):
+            self._exp_fetching = False
+            e.save()
+            self.exp_page.refresh(self.library)
+            msg = f"Priced {result['priced']} game(s)."
+            if result["not_found"]:
+                msg += (f"\n\ngg.deals has no historical low for: {', '.join(result['not_found'][:15])}"
+                        + ("..." if len(result["not_found"]) > 15 else "")
+                        + "\nRight-click them to set a price by hand.")
+            self.statusBar().showMessage(msg.splitlines()[0], 8000)
+            if result["not_found"] and not quiet:
+                QMessageBox.information(self, "Expenses", msg)
+
+        def failed(msg):
+            self._exp_fetching = False
+            self._error("Couldn't get prices", msg)
+
+        run_async(lambda: e.fetch_missing(self.library, key, games), finished, failed)
+
     def show_badges(self):
         self.badges_page.refresh(self.library.games)
         self._switch_page(2)
@@ -458,8 +640,9 @@ class MainWindow(QMainWindow):
 
     def refresh_level(self):
         level, into, need = badges.profile_level(badges.profile_xp(self.library.games))
+        self._level = level
         self.level_btn.setIcon(QIcon(level_ring(level, 30)))
-        self.level_btn.setText(f"  LEVEL {level}")
+        self.level_btn.setText(f"  LEVEL {level}" if self.width() > 1050 else "")
         self.level_btn.setToolTip(f"GameKeeper level {level}  \u00b7  {need - into} XP to level {level + 1}")
 
     def craft_badge(self, game_id: str):
@@ -500,6 +683,8 @@ class MainWindow(QMainWindow):
         self.refresh_sidebar()
         if self.stack.currentIndex() == 2:
             self.badges_page.refresh(self.library.games)
+        elif self.stack.currentIndex() == 4:
+            self.exp_page.refresh(self.library)
         elif self.stack.currentIndex() == 1 and self.page.game and self.page.game.id == g.id:
             self.page.show_game(g)
         else:
