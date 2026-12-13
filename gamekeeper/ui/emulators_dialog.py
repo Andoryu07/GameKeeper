@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import androidlaunch
-from ..platforms import PRESETS, SYSTEMS, Emulator, Emulators
+from ..platforms import PRESETS, SYSTEMS, Emulator, Emulators, supports_ra
 from . import style
 
 
@@ -194,6 +194,13 @@ class EmulatorsDialog(QDialog):
             self.status.setText(f"<span style='color:{style.DANGER}'>That file doesn't exist.</span>")
         else:
             self.status.setText(f"<span style='color:{style.GREEN}'>✔ Found.</span>")
+        if e and not e.is_android:
+            note = {True: f"<span style='color:{style.GREEN}'>✔ Supports RetroAchievements</span> "
+                          "(log in to RetroAchievements inside the emulator to earn them).",
+                    False: f"<span style='color:{style.GOLD}'>Doesn't support RetroAchievements</span>: "
+                           "games run, but achievements can't be earned in it.",
+                    None: "GameKeeper doesn't know whether this emulator supports RetroAchievements."}[supports_ra(e)]
+            self.status.setText(self.status.text() + "<br>" + note)
 
     def _pick_exe(self):
         e = self._current()

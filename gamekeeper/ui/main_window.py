@@ -10,13 +10,13 @@ from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-    QApplication, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QStackedWidget,
+    QApplication, QCheckBox, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QStackedWidget,
     QStyle, QSystemTrayIcon,
     QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 from .. import android, backup, badges, retroach, shortcut, steam, tracking
-from ..platforms import Emulators, launch_problem
+from ..platforms import Emulators, launch_problem, supports_ra
 from .. import wishlist as wishlist_mod
 from ..runner import GameSession
 from ..storage import AchievementSet, Game, Library, Settings
@@ -1183,6 +1183,8 @@ class MainWindow(QMainWindow):
         if problem:
             QMessageBox.information(self, "Can't start game", problem)
             return
+        if not self._ra_emulator_ok(g):
+            return
         self._sync_unlocks(g)
         now = int(time.time())
         g.last_played = now
@@ -1200,6 +1202,31 @@ class MainWindow(QMainWindow):
         s.start()
         self._update_running_ui()
         self.statusBar().showMessage(f"Playing {g.name}...")
+
+    def _ra_emulator_ok(self, g: Game) -> bool:
+        """A RetroAchievements game in an emulator that can't earn them: say so before playing."""
+        if g.platform != "retro" or not g.ra_game_id:
+            return True
+        emu = self.emus.get(g.emulator)
+        if not emu or emu.ra_warning_off or supports_ra(emu) is not False:
+            return True
+        box = QMessageBox(self)
+        box.setWindowTitle("RetroAchievements")
+        box.setIcon(QMessageBox.Information)
+        box.setText(f"{emu.name} doesn't support RetroAchievements, so {g.name}'s achievements can't be "
+                    "unlocked while you play it there.")
+        box.setInformativeText("Achievements are earned by the emulator itself. Use one with RetroAchievements "
+                               "built in (e.g. BizHawk, RetroArch, DuckStation, PCSX2, Dolphin, PPSSPP) and log "
+                               "in to RetroAchievements in it. Pick it under Edit game.")
+        play = box.addButton("Play anyway", QMessageBox.AcceptRole)
+        box.addButton("Cancel", QMessageBox.RejectRole)
+        never = QCheckBox(f"Don't warn me again for {emu.name}")
+        box.setCheckBox(never)
+        box.exec()
+        if never.isChecked():
+            emu.ra_warning_off = True
+            self.emus.save()
+        return box.clickedButton() is play
 
     def _on_checkpoint(self, game_id: str, secs: int):
         g = self.library.get(game_id)

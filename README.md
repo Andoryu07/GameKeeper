@@ -70,7 +70,9 @@ fill in the right command line and the systems each emulator runs:
 | PCSX2 | PlayStation 2 | `-batch -- "{rom}"` |
 | DuckStation | PlayStation | `-batch -- "{rom}"` |
 | PPSSPP | PSP | `"{rom}"` |
-| RPCS3, mGBA, Snes9x, Mesen, Project64, simple64, melonDS, Azahar/Citra, Cemu, Ryujinx, Flycast, Kega Fusion, xemu | ... | see the preset |
+| BizHawk | most retro systems (NES to PS1) | `"{rom}"` |
+| RetroArch (Genesis Plus GX) | Genesis, Master System, Game Gear, Sega CD | `-L "cores\genesis_plus_gx_libretro.dll" "{rom}"` |
+| RPCS3, mGBA, Snes9x, Mesen, Project64, simple64, melonDS, Azahar/Citra, Cemu, Ryujinx, Flycast, BlastEm, Kega Fusion, xemu | ... | see the preset |
 
 `{rom}` is replaced by the game's ROM. Anything else can be added as
 "Other emulator" with your own command line.
@@ -106,6 +108,12 @@ To earn achievements, log in to RetroAchievements inside the emulator itself
 (Dolphin, PCSX2, DuckStation and PPSSPP have it built in). GameKeeper reads
 your unlocks from your account every 30 seconds while you play, so they appear
 in GameKeeper with a popup, and checks once more when the game closes.
+
+Only emulators with RetroAchievements built in can earn achievements: Dolphin,
+PCSX2, DuckStation, PPSSPP, BizHawk, RetroArch and Flycast, among others.
+Emulators such as BlastEm, Kega Fusion, mGBA, Snes9x or melonDS run games fine
+but can't earn them. The Emulators window shows which kind each one is, and
+GameKeeper warns before you play a RetroAchievements game in one that can't.
 
 If nothing unlocks:
 

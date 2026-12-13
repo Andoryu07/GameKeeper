@@ -158,6 +158,7 @@ class Emulator:
     systems: list[str] = field(default_factory=list)       # system ids, or ["android"]
     boot_args: str = ""        # Android: command line that only starts the emulator (blank = preset's)
     boot_wait: int = 40        # Android: seconds to wait for start-up when adb isn't available
+    ra_warning_off: bool = False   # don't warn that this emulator can't earn RetroAchievements
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
 
     @property
@@ -186,6 +187,12 @@ PRESETS: list[dict] = [
     {"name": "Cemu", "exe_hint": "Cemu.exe", "args": '-g "{rom}"', "systems": ["wiiu"]},
     {"name": "Ryujinx", "exe_hint": "Ryujinx.exe", "args": '"{rom}"', "systems": ["switch"]},
     {"name": "Flycast", "exe_hint": "flycast.exe", "args": '"{rom}"', "systems": ["dreamcast"]},
+    {"name": "BizHawk", "exe_hint": "EmuHawk.exe", "args": '"{rom}"',
+     "systems": ["nes", "snes", "n64", "gb", "gbc", "gba", "nds", "vb", "ps1", "genesis", "sms", "gg", "32x",
+                 "segacd", "saturn", "pce", "a2600", "a7800", "lynx", "ngp", "ws", "coleco", "msx"]},
+    {"name": "RetroArch (Genesis Plus GX)", "exe_hint": "retroarch.exe",
+     "args": '-L "cores\\genesis_plus_gx_libretro.dll" "{rom}"', "systems": ["genesis", "sms", "gg", "segacd"]},
+    {"name": "BlastEm", "exe_hint": "blastem.exe", "args": '"{rom}"', "systems": ["genesis", "sms"]},
     {"name": "Kega Fusion", "exe_hint": "Fusion.exe", "args": '"{rom}"', "systems": ["genesis", "sms", "gg", "32x", "segacd"]},
     {"name": "xemu", "exe_hint": "xemu.exe", "args": '-dvd_path "{rom}"', "systems": ["xbox"]},
     {"name": "BlueStacks", "exe_hint": "HD-Player.exe", "args": '--instance {instance} --cmd launchApp --package "{package}"', "systems": ["android"]},
@@ -193,6 +200,25 @@ PRESETS: list[dict] = [
     {"name": "MuMu Player", "exe_hint": "MuMuManager.exe", "args": 'control -v 0 app launch -pkg "{package}"', "systems": ["android"]},
     {"name": "Other emulator", "exe_hint": "", "args": '"{rom}"', "systems": []},
 ]
+
+
+# Emulators with RetroAchievements built in (matched against the program's file name).
+# Achievements are earned by the emulator; GameKeeper only reads them from your account.
+RA_EMULATORS = ("dolphin", "pcsx2", "duckstation", "ppsspp", "emuhawk", "bizhawk", "retroarch",
+                "ralibretro", "flycast", "rasnes9x", "ranes", "ravba", "rap64", "project64-ra")
+NO_RA_EMULATORS = ("blastem", "fusion", "mgba", "snes9x", "mesen", "project64", "simple64", "melonds",
+                   "azahar", "citra", "cemu", "ryujinx", "rpcs3", "xemu", "bsnes", "higan", "ares", "fceux",
+                   "nestopia", "visualboyadvance", "no$gba", "desmume", "epsxe", "mednafen")
+
+
+def supports_ra(emu: "Emulator") -> bool | None:
+    """Can this emulator earn RetroAchievements? None when GameKeeper doesn't know it."""
+    name = Path(emu.exe or emu.name).stem.lower().replace(" ", "")
+    if any(n in name for n in RA_EMULATORS):
+        return True
+    if any(n in name for n in NO_RA_EMULATORS):
+        return False
+    return None
 
 
 class Emulators:
