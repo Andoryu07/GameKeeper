@@ -47,6 +47,7 @@ class GameSession(QThread):
         self.started_at = 0.0
         self.last_checkpoint = 0.0
         self._stop = False
+        self._android_emu = None
 
     def stop_tracking(self):
         self._stop = True
@@ -59,6 +60,10 @@ class GameSession(QThread):
             if g.platform == "android":
                 # boot the emulator, wait for Android, then open the game
                 emu = Emulators().get(g.emulator)
+                if androidlaunch.kind(emu) != "other":
+                    # known emulators: only their own window counts as playing (their adb
+                    # server and updater keep running after the emulator is closed)
+                    self._android_emu = emu
                 proc = androidlaunch.start(emu, g.package, g.args, lambda msg: self.status.emit(g.id, msg),
                                            cancelled=lambda: self._stop)
             else:
@@ -120,6 +125,8 @@ class GameSession(QThread):
     def _game_alive(self, proc, folders: set[Path], exe_names: set[str], elapsed: float) -> bool:
         if proc.alive():
             return True
+        if self._android_emu is not None:
+            return androidlaunch.emulator_running(self._android_emu) or elapsed < HANDOFF_GRACE
         for p in psutil.process_iter(["exe", "name"]):
             exe = p.info.get("exe")
             if exe:

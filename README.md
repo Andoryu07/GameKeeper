@@ -124,10 +124,21 @@ game opens straight away.
 
 For BlueStacks, `{instance}` in the command line means your main BlueStacks
 instance, read from BlueStacks' own settings (instances are named after their
-Android version, e.g. `Pie64` or `Android16`). The Emulators window lists the
+Android version, e.g. `Pie64` or `Baklava64_u1`). The Emulators window lists the
 instances on your PC; write one's name instead of `{instance}` to use another. If BlueStacks'
-instance list can't be found (newer editions such as BlueStacks_polar keep it
-elsewhere), no instance is named and BlueStacks opens its default one.
+instance list can't be found, no instance is named and BlueStacks opens its default one.
+
+**BlueStacks Desktop** (version 16 and newer, installed as `BlueStacks_polar`)
+is recognised automatically and needs no extra setup: pick its `HD-Player.exe`
+with the BlueStacks preset. It starts with
+`--guest --present=embed --chrome=windows --vm={instance}` and opens the game
+with `--launch-package={package}`, also when BlueStacks is already open; a
+BlueStacks 5 command line (`--instance ... --cmd launchApp`) is converted when the
+game starts. GameKeeper knows Android has started from BlueStacks' own log, so
+ADB doesn't have to be turned on.
+
+Play time stops when the emulator's window is closed (BlueStacks' ADB server
+and updater, which keep running in the background, don't count).
 
 Each Android start is written to `data/logs/android_launch.log` (what was found,
 what was run), which helps when a game doesn't open.

@@ -173,6 +173,12 @@ class EmulatorsDialog(QDialog):
                     "settings; otherwise it waits the start-up time above.")
             if androidlaunch.kind(e) == "bluestacks":
                 found = androidlaunch.bluestacks_instances(e.exe)
+                if androidlaunch.bluestacks_desktop(e.exe):
+                    text = ("GameKeeper starts the emulator first and opens the game once Android has finished "
+                            "starting. This is <b>BlueStacks Desktop</b>: GameKeeper reads BlueStacks' own log to "
+                            "know when Android is up, so ADB doesn't have to be turned on. Games open with "
+                            "--launch-package={package}, and a BlueStacks 5 command line (--instance, "
+                            "--cmd launchApp) is converted when a game starts.")
                 if found:
                     text += ("<br>BlueStacks instances on this PC: <b>" + ", ".join(sorted(found)) + "</b>. "
                              "{instance} uses the main one; write a name instead to pick another.")
@@ -196,6 +202,10 @@ class EmulatorsDialog(QDialog):
                                               self.exe.text(), "Programs (*.exe);;All files (*)")
         if path:
             self.exe.setText(path)
+            e = self._current()
+            if (e and e.is_android and androidlaunch.kind(e) == "bluestacks"
+                    and androidlaunch.bluestacks_desktop(path) and "--launch-package" not in e.args):
+                self.args.setText(androidlaunch.DESKTOP_PLAY)
 
     def _add(self):
         names = [p["name"] for p in PRESETS]
