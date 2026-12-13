@@ -1,0 +1,186 @@
+"""Settings -> Emulators: which programs run retro and Android games."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+)
+
+from ..platforms import PRESETS, SYSTEMS, Emulator, Emulators
+from . import style
+
+
+def _hint(text: str) -> QLabel:
+    lbl = QLabel(text)
+    lbl.setWordWrap(True)
+    lbl.setStyleSheet(f"color: {style.MUTED}; font-size: 11px;")
+    return lbl
+
+
+class EmulatorsDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Emulators")
+        self.resize(820, 600)
+        self.emus = Emulators()
+        lay = QVBoxLayout(self)
+        lay.addWidget(_hint("Tell GameKeeper which program runs which systems. Add one from a preset, then "
+                            "pick its .exe. {rom} in the command line is replaced by the ROM file, and "
+                            "{package} by an Android game's package name."))
+        body = QHBoxLayout()
+
+        left = QVBoxLayout()
+        self.list = QListWidget()
+        self.list.currentRowChanged.connect(self._show)
+        left.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        add = QPushButton("+ Add emulator")
+        add.setObjectName("Primary")
+        add.clicked.connect(self._add)
+        self.remove_btn = QPushButton("Remove")
+        self.remove_btn.setObjectName("Danger")
+        self.remove_btn.clicked.connect(self._remove)
+        row.addWidget(add)
+        row.addWidget(self.remove_btn)
+        left.addLayout(row)
+        body.addLayout(left, 2)
+
+        self.form_box = QWidget()
+        f = QFormLayout(self.form_box)
+        self.name = QLineEdit()
+        self.exe = QLineEdit()
+        pick = QPushButton("...")
+        pick.setFixedWidth(36)
+        pick.clicked.connect(self._pick_exe)
+        exe_row = QHBoxLayout()
+        exe_row.addWidget(self.exe, 1)
+        exe_row.addWidget(pick)
+        self.args = QLineEdit()
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.systems = QListWidget()
+        it = QListWidgetItem("Android games")
+        it.setData(Qt.UserRole, "android")
+        it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+        it.setCheckState(Qt.Unchecked)
+        self.systems.addItem(it)
+        for s in sorted(SYSTEMS.values(), key=lambda s: s.name):
+            it = QListWidgetItem(f"{s.name}  ({', '.join(s.extensions)})")
+            it.setData(Qt.UserRole, s.id)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Unchecked)
+            self.systems.addItem(it)
+        f.addRow("Name", self.name)
+        f.addRow("Program", exe_row)
+        f.addRow("", self.status)
+        f.addRow("Command line", self.args)
+        f.addRow("", _hint("e.g. -b -e \"{rom}\" for Dolphin, or \"{rom}\" for most emulators."))
+        f.addRow("Runs", self.systems)
+        body.addWidget(self.form_box, 3)
+        lay.addLayout(body, 1)
+
+        for w in (self.name, self.exe, self.args):
+            w.textChanged.connect(self._store)
+        self.systems.itemChanged.connect(lambda *_: self._store())
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setObjectName("Primary")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        self._loading = False
+        self._reload_list()
+
+    # ------------------------------------------------------------------ #
+    def _reload_list(self, select: int = 0):
+        self.list.blockSignals(True)
+        self.list.clear()
+        for e in self.emus.items:
+            self.list.addItem(self._label(e))
+        self.list.blockSignals(False)
+        has = bool(self.emus.items)
+        self.form_box.setEnabled(has)
+        self.remove_btn.setEnabled(has)
+        if has:
+            self.list.setCurrentRow(min(select, len(self.emus.items) - 1))
+        else:
+            self._show(-1)
+
+    @staticmethod
+    def _label(e: Emulator) -> str:
+        what = "Android" if e.is_android else ", ".join(SYSTEMS[s].short for s in e.systems if s in SYSTEMS)
+        mark = "" if e.ready else "   (program not set)"
+        return f"{e.name}  —  {what or 'no systems'}{mark}"
+
+    def _current(self) -> Emulator | None:
+        i = self.list.currentRow()
+        return self.emus.items[i] if 0 <= i < len(self.emus.items) else None
+
+    def _show(self, _row):
+        e = self._current()
+        self._loading = True
+        self.name.setText(e.name if e else "")
+        self.exe.setText(e.exe if e else "")
+        self.args.setText(e.args if e else "")
+        for i in range(self.systems.count()):
+            it = self.systems.item(i)
+            it.setCheckState(Qt.Checked if e and it.data(Qt.UserRole) in e.systems else Qt.Unchecked)
+        self._loading = False
+        self._update_status()
+
+    def _store(self):
+        e = self._current()
+        if self._loading or not e:
+            return
+        e.name = self.name.text().strip() or "Emulator"
+        e.exe = self.exe.text().strip()
+        e.args = self.args.text().strip()
+        e.systems = [self.systems.item(i).data(Qt.UserRole) for i in range(self.systems.count())
+                     if self.systems.item(i).checkState() == Qt.Checked]
+        self.list.item(self.list.currentRow()).setText(self._label(e))
+        self._update_status()
+
+    def _update_status(self):
+        e = self._current()
+        if not e:
+            self.status.setText("")
+        elif not e.exe:
+            self.status.setText(f"<span style='color:{style.GOLD}'>Choose the emulator's program (.exe).</span>")
+        elif not Path(e.exe).exists():
+            self.status.setText(f"<span style='color:{style.DANGER}'>That file doesn't exist.</span>")
+        else:
+            self.status.setText(f"<span style='color:{style.GREEN}'>✔ Found.</span>")
+
+    def _pick_exe(self):
+        e = self._current()
+        hint = next((p["exe_hint"] for p in PRESETS if p["name"] == (e.name if e else "")), "")
+        path, _ = QFileDialog.getOpenFileName(self, f"Choose the emulator program{f' ({hint})' if hint else ''}",
+                                              self.exe.text(), "Programs (*.exe);;All files (*)")
+        if path:
+            self.exe.setText(path)
+
+    def _add(self):
+        names = [p["name"] for p in PRESETS]
+        name, ok = QInputDialog.getItem(self, "Add emulator", "Which emulator?", names, 0, False)
+        if not ok:
+            return
+        preset = next(p for p in PRESETS if p["name"] == name)
+        e = Emulator(name=name if name != "Other emulator" else "My emulator", args=preset["args"],
+                     systems=list(preset["systems"]))
+        self.emus.items.append(e)
+        self._reload_list(len(self.emus.items) - 1)
+        self._pick_exe()
+
+    def _remove(self):
+        e = self._current()
+        if e and QMessageBox.question(self, "Remove emulator", f"Remove {e.name}? Games using it will need "
+                                      "another emulator chosen.") == QMessageBox.Yes:
+            self.emus.items.remove(e)
+            self._reload_list(max(0, self.list.currentRow() - 1))
+
+    def accept(self):
+        self.emus.save()
+        super().accept()

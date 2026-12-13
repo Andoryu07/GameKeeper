@@ -442,6 +442,23 @@ class SettingsDialog(QDialog):
             f2.addRow("", test)
         lay.addWidget(box2)
 
+        boxr = QGroupBox("Retro and Android games")
+        fr = QFormLayout(boxr)
+        self.ra_user = QLineEdit(settings.ra_username)
+        self.ra_user.setPlaceholderText("Your RetroAchievements username")
+        self.ra_key = QLineEdit(settings.ra_api_key)
+        self.ra_key.setEchoMode(QLineEdit.Password)
+        self.ra_key.setPlaceholderText("Web API key")
+        fr.addRow("RetroAchievements", self.ra_user)
+        fr.addRow("Web API key", self.ra_key)
+        fr.addRow("", _hint('Find it on <a href="https://retroachievements.org/settings">retroachievements.org '
+                            '\u2192 Settings</a> under Keys. Used for retro game names, box art, achievements '
+                            'and your unlocks. Keep it private.'))
+        emu_btn = QPushButton("Manage emulators...")
+        emu_btn.clicked.connect(self._emulators)
+        fr.addRow("Emulators", emu_btn)
+        lay.addWidget(boxr)
+
         boxp = QGroupBox("Prices (Expenses)")
         fp = QFormLayout(boxp)
         self.gg_key = QLineEdit(settings.ggdeals_api_key)
@@ -507,6 +524,10 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
 
+    def _emulators(self):
+        from .emulators_dialog import EmulatorsDialog
+        EmulatorsDialog(self).exec()
+
     def _current_backup_settings(self) -> Settings:
         s = Settings(**{**self.settings.__dict__})
         s.backup_dir = self.backup_dir.text().strip()
@@ -544,6 +565,8 @@ class SettingsDialog(QDialog):
         s.backup_dir = self.backup_dir.text().strip()
         s.close_to_tray = self.tray.isChecked()
         s.ggdeals_api_key = self.gg_key.text().strip()
+        s.ra_username = self.ra_user.text().strip()
+        s.ra_api_key = self.ra_key.text().strip()
         s.save()
         super().accept()
 
