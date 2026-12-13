@@ -1,0 +1,227 @@
+"""Edit your own achievement list for a game (Android games, non-Steam PC games...)."""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+    QPlainTextEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+)
+
+from .. import custom_ach
+from ..storage import Achievement, AchievementSet, Game
+from . import style
+from .dialogs import _hint
+
+COL_ICON, COL_NAME, COL_DESC, COL_PCT, COL_ID = range(5)
+
+
+class PasteDialog(QDialog):
+    """Paste a list (e.g. copied from an achievements website) and preview what it becomes."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Paste achievement list")
+        self.resize(820, 620)
+        self.entries: list[dict] = []
+        lay = QVBoxLayout(self)
+        lay.addWidget(_hint("Paste the list here, e.g. select a game's achievements on a website in your browser and "
+                            "copy them. Accepted: one per line (<i>Name - Description</i>), blocks separated by "
+                            "empty lines (name, then description), or website text where each achievement ends "
+                            "with its percentage (that becomes its rarity)."))
+        body = QHBoxLayout()
+        self.text = QPlainTextEdit()
+        self.text.setPlaceholderText("First Blood\nWin your first battle\n85.2%\n\nCollector\nUnlock 10 cards\n12.5%")
+        self.text.textChanged.connect(self._preview)
+        body.addWidget(self.text, 1)
+        self.list = QTreeWidget()
+        self.list.setHeaderLabels(["Name", "Description", "%"])
+        self.list.setRootIsDecorated(False)
+        self.list.header().setSectionResizeMode(1, QHeaderView.Stretch)
+        body.addWidget(self.list, 1)
+        lay.addLayout(body, 1)
+        self.count = QLabel()
+        self.count.setStyleSheet(f"color: {style.MUTED};")
+        lay.addWidget(self.count)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.ok = buttons.button(QDialogButtonBox.Ok)
+        self.ok.setObjectName("Primary")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        self._preview()
+
+    def _preview(self):
+        self.entries = custom_ach.parse_list(self.text.toPlainText())
+        self.list.clear()
+        for e in self.entries:
+            self.list.addTopLevelItem(QTreeWidgetItem(
+                [e["name"], e["description"], "" if e["percent"] is None else f"{e['percent']:g}"]))
+        self.list.resizeColumnToContents(0)
+        self.count.setText(f"{len(self.entries)} achievement(s) found." if self.entries else
+                           "Nothing recognised yet.")
+        self.ok.setText(f"Add {len(self.entries)}")
+        self.ok.setEnabled(bool(self.entries))
+
+
+class CustomAchievementsDialog(QDialog):
+    def __init__(self, game: Game, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Achievements - {game.name}")
+        self.resize(980, 640)
+        self.game = game
+        self.achset = AchievementSet(game.id)
+        self._icons: dict[str, str] = {}          # api name -> new icon file picked here
+        lay = QVBoxLayout(self)
+        lay.addWidget(_hint("Add this game's achievements: one by one, or paste a whole list. Double-click a cell "
+                            "to edit it. Rarity (% of players) is optional and gives rarer achievements more "
+                            "points. The Play Games id is optional too: it helps automatic unlocks recognise "
+                            "the achievement (they're shown in data/logs/android_achievements.log)."))
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["", "Name", "Description", "Rarity %", "Play Games id"])
+        self.tree.setRootIsDecorated(False)
+        self.tree.setIconSize(QSize(32, 32))
+        self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.tree.setDragDropMode(QAbstractItemView.InternalMove)
+        self.tree.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        h = self.tree.header()
+        h.setSectionResizeMode(COL_DESC, QHeaderView.Stretch)
+        self.tree.setColumnWidth(COL_ICON, 44)
+        self.tree.setColumnWidth(COL_NAME, 230)
+        self.tree.setColumnWidth(COL_PCT, 80)
+        self.tree.setColumnWidth(COL_ID, 170)
+        lay.addWidget(self.tree, 1)
+        for a in self.achset.items:
+            self._add_row(a)
+
+        row = QHBoxLayout()
+        for text, fn in (("+ Add", self._new), ("Paste list...", self._paste), ("Set icon...", self._set_icon),
+                         ("Remove", self._remove)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            if text == "Paste list...":
+                b.setObjectName("Primary")
+            if text == "Remove":
+                b.setObjectName("Danger")
+            row.addWidget(b)
+        row.addStretch()
+        self.count = QLabel()
+        self.count.setStyleSheet(f"color: {style.MUTED};")
+        row.addWidget(self.count)
+        lay.addLayout(row)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setObjectName("Primary")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        self._count()
+
+    # ------------------------------------------------------------------ #
+    def _add_row(self, a: Achievement) -> QTreeWidgetItem:
+        it = QTreeWidgetItem(["", a.name, a.description,
+                              "" if a.global_percent is None else f"{a.global_percent:g}", a.ext_id])
+        it.setData(COL_NAME, Qt.UserRole, a.api_name)
+        it.setFlags(it.flags() | Qt.ItemIsEditable | Qt.ItemIsDragEnabled)
+        it.setFlags(it.flags() & ~Qt.ItemIsDropEnabled)
+        path = self.achset.icons_dir / a.icon if a.icon else None
+        if path and path.exists():
+            it.setIcon(COL_ICON, QIcon(str(path)))
+        if a.unlocked:
+            it.setToolTip(COL_NAME, "Unlocked")
+            it.setForeground(COL_NAME, Qt.white)
+        it.setSizeHint(COL_NAME, QSize(0, 36))
+        self.tree.addTopLevelItem(it)
+        return it
+
+    def _items(self) -> list[QTreeWidgetItem]:
+        return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+
+    def _count(self):
+        self.count.setText(f"{self.tree.topLevelItemCount()} achievement(s)")
+
+    def _new(self):
+        it = self._add_row(Achievement(api_name=custom_ach.new_id(), name="New achievement"))
+        self.tree.setCurrentItem(it)
+        self.tree.editItem(it, COL_NAME)
+        self._count()
+
+    def _paste(self):
+        dlg = PasteDialog(self)
+        if not dlg.exec():
+            return
+        have = {it.text(COL_NAME).strip().lower() for it in self._items()}
+        added = skipped = 0
+        for a in custom_ach.to_achievements(dlg.entries):
+            if a.name.strip().lower() in have:
+                skipped += 1
+                continue
+            self._add_row(a)
+            have.add(a.name.strip().lower())
+            added += 1
+        self._count()
+        if skipped:
+            QMessageBox.information(self, "Paste achievement list",
+                                    f"Added {added}. {skipped} were already in the list and were skipped.")
+
+    def _set_icon(self):
+        chosen = self.tree.selectedItems()
+        if not chosen:
+            QMessageBox.information(self, "Set icon", "Select the achievement(s) first.")
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Choose an icon", "",
+                                              "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)")
+        if not path:
+            return
+        if QImage(path).isNull():
+            QMessageBox.warning(self, "Set icon", "That file couldn't be opened as an image.")
+            return
+        for it in chosen:
+            self._icons[it.data(COL_NAME, Qt.UserRole)] = path
+            it.setIcon(COL_ICON, QIcon(QPixmap(path)))
+
+    def _remove(self):
+        chosen = self.tree.selectedItems()
+        if not chosen:
+            return
+        unlocked = sum(1 for it in chosen if it.toolTip(COL_NAME) == "Unlocked")
+        if QMessageBox.question(self, "Remove achievements",
+                                f"Remove {len(chosen)} achievement(s)?"
+                                + (f" {unlocked} of them are unlocked." if unlocked else "")) != QMessageBox.Yes:
+            return
+        for it in chosen:
+            self.tree.takeTopLevelItem(self.tree.indexOfTopLevelItem(it))
+        self._count()
+
+    def _save_icon(self, api: str, src: str) -> tuple[str, str]:
+        """Copy an icon into the game's icons folder, with a grey version for locked."""
+        self.achset.icons_dir.mkdir(parents=True, exist_ok=True)
+        img = QImage(src).scaled(128, 128, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        icon, gray = f"custom_{api}.png", f"custom_{api}_gray.png"
+        img.save(str(self.achset.icons_dir / icon), "PNG")
+        dark = img.convertToFormat(QImage.Format_Grayscale8)
+        dark.save(str(self.achset.icons_dir / gray), "PNG")
+        return icon, gray
+
+    def accept(self):
+        old = self.achset.by_name()
+        items = []
+        for it in self._items():
+            name = it.text(COL_NAME).strip()
+            if not name:
+                continue
+            api = it.data(COL_NAME, Qt.UserRole)
+            a = old.get(api) or Achievement(api_name=api)
+            a.name, a.description = name, it.text(COL_DESC).strip()
+            pct = it.text(COL_PCT).strip().rstrip("%").replace(",", ".")
+            try:
+                a.global_percent = max(0.0, min(100.0, float(pct))) if pct else None
+            except ValueError:
+                a.global_percent = None
+            a.ext_id = it.text(COL_ID).strip()
+            if api in self._icons:
+                a.icon, a.icon_gray = self._save_icon(api, self._icons[api])
+            items.append(a)
+        self.achset.items = items
+        self.achset.save()
+        super().accept()

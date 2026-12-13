@@ -118,6 +118,7 @@ class Achievement:
     unlock_time: int = 0            # unix timestamp
     source: str = ""                # "auto" (save files), "steam", "manual"
     excluded: bool = False          # left out of the list and progress (e.g. multiplayer)
+    ext_id: str = ""                # your own lists: the store's id for it (e.g. a Google Play Games id)
 
     @property
     def title(self) -> str:
@@ -276,6 +277,15 @@ class Game:
         if self.platform == "retro" and self.rom_path:
             return Path(self.install_dir or Path(self.rom_path).parent)
         return Path(self.install_dir or Path(self.exe).parent)
+
+    @property
+    def uses_own_achievements(self) -> bool:
+        """No store provides this game's achievement list, so you can make your own."""
+        if self.platform == "android":
+            return True
+        if self.platform == "retro":
+            return not self.ra_game_id
+        return not self.appid
 
     def matches(self, query: str) -> bool:
         """Search: the name, or the system / platform ("gba", "playstation", "android")."""

@@ -339,6 +339,7 @@ class MainWindow(QMainWindow):
         p.play.connect(self.play)
         p.edit.connect(self.edit_game)
         p.fetch_data.connect(self.fetch_game_data)
+        p.edit_achievements.connect(self.edit_achievements)
         p.import_steam.connect(self.import_steam)
         p.remove.connect(self.remove_game)
         p.toggle_favorite.connect(self.toggle_favorite)
@@ -1246,6 +1247,17 @@ class MainWindow(QMainWindow):
             if g.platform == "retro":
                 QTimer.singleShot(500, lambda: self._check_ra_link(g))
         self._update_running_ui()
+
+    def edit_achievements(self, game_id: str):
+        g = self.library.get(game_id)
+        if not g:
+            return
+        from .custom_ach_dialog import CustomAchievementsDialog
+        dlg = CustomAchievementsDialog(g, self)
+        if dlg.exec():
+            self._update_counts(g, dlg.achset)
+            self._refresh_game(g)
+            self.statusBar().showMessage(f"{g.name}: {dlg.achset.total} achievement(s) saved.", 6000)
 
     def _check_ra_link(self, g: Game):
         """Unlocks went to another RetroAchievements game: offer to link this one to it."""

@@ -163,6 +163,26 @@ and updater, which keep running in the background, don't count).
 Each Android start is written to `data/logs/android_launch.log` (what was found,
 what was run), which helps when a game doesn't open.
 
+### Android achievements
+
+Google Play doesn't share achievement lists with other programs, so you make
+your own: on an Android game's page click **Add achievements** (or ⚙ → **Edit
+achievement list...**). Add them one by one, or **Paste list...**: select a
+game's achievements on a website in your browser, copy, and paste. GameKeeper
+understands one per line (`Name - Description`), blocks separated by empty
+lines, and website text where each achievement ends with its percentage (that
+becomes its rarity, which decides its points). You can give each one an icon.
+The same list editor is available for PC games not on Steam and retro games not
+on RetroAchievements.
+
+Unlock them by right-clicking, as with any game. There's also an **experimental
+automatic unlock**: with **ADB** turned on in the emulator's settings,
+GameKeeper watches Android's log while you play. Every line mentioning an
+achievement goes to `data/logs/android_achievements.log`. When a line contains
+an achievement's Play Games id (`CgkI...`, which you can copy from that log into
+the list's *Play Games id* column), or its name together with "unlocked", the
+achievement unlocks. Whether a game logs anything at all depends on the game.
+
 ## Achievements
 
 ### Getting the achievement list
@@ -383,6 +403,8 @@ gamekeeper/
   retroach.py           RetroAchievements matching, artwork, achievements, unlocks
   android.py            Android game info from Google Play
   androidlaunch.py      starting the Android emulator, then the game
+  android_ach.py        experimental: Android unlocks from the emulator's log
+  custom_ach.py         your own achievement lists, reading pasted lists
   triggers/             loads per-game save-file rules from data/triggers/
   tracking.py           combines unlock sources for a game
   runner.py             launching games, playtime, watching for unlocks

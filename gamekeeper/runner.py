@@ -9,7 +9,7 @@ from PySide6.QtCore import QThread, Signal
 
 from . import androidlaunch, retroach, scanner, tracking
 from .snapshots import Snapshotter
-from .storage import Game
+from .storage import AchievementSet, Game
 from .platforms import Emulators, launch_command
 from .winlaunch import LaunchCancelled, NeedsAdmin, launch
 
@@ -92,6 +92,12 @@ class GameSession(QThread):
             exe_names = {p.name.lower() for p in scanner.find_executables(program.parent)} | {program.name.lower()}
         if g.platform == "retro":
             retroach.session_started(g)
+        watcher = None
+        if g.platform == "android" and AchievementSet(g.id).total:
+            # experimental: look for unlocks in the emulator's Android log
+            from .android_ach import LogcatWatcher
+            watcher = LogcatWatcher(Emulators().get(g.emulator), g)
+            watcher.start()
         known = set(tracking.read_unlocks(g, force=True))   # unlocks that existed before launch
         snaps = Snapshotter(g)
         snaps.check()
@@ -106,6 +112,10 @@ class GameSession(QThread):
                     if name not in known:
                         known.add(name)
                         self.unlocked.emit(g.id, name, int(now))
+                for name, when in (watcher.new_unlocks() if watcher else {}).items():
+                    if name not in known:
+                        known.add(name)
+                        self.unlocked.emit(g.id, name, when)
 
                 if now - last_cp >= CHECKPOINT_SECONDS:
                     self.checkpoint.emit(g.id, int(now - last_cp))
@@ -121,6 +131,8 @@ class GameSession(QThread):
                 if name not in known:
                     self.unlocked.emit(g.id, name, int(time.time()))
         finally:
+            if watcher:
+                watcher.stop()
             proc.close()
         self.ended.emit(g.id, int(time.time() - last_cp))
 

@@ -363,6 +363,7 @@ class GamePage(QWidget):
     achievements_excluded = Signal(str, list, bool)  # game id, api names, excluded
     achievements_deleted = Signal(str, list)       # game id, api names
     restore_deleted = Signal(str)
+    edit_achievements = Signal(str)                # game id: edit your own achievement list
     review_saved = Signal(str, float, str)         # game id, rating, review text
     notes_saved = Signal(str, str)
     craft_badge = Signal(str)
@@ -922,17 +923,20 @@ class GamePage(QWidget):
             self.empty.show()      # takes up the free space so the notice stays at the top
             self.ach_title.setText(f"<span style='font-size:15px; color:{style.TEXT_BRIGHT}; font-weight:700'>Achievements</span>")
             if g.platform == "android":
-                self._notice("Android games have no achievement list. Play time, ratings and reviews "
-                             "work as usual.")
+                self._notice("Google Play doesn't share achievement lists, so add this game's achievements "
+                             "yourself: type them in or paste a list copied from a website.",
+                             "Add achievements", "own")
             elif g.platform == "retro" and not g.ra_game_id:
                 self._notice("This game isn't linked to RetroAchievements yet. Link it under ⚙ → Edit "
-                             "game to get its achievements.", "Edit game", "edit")
+                             "game to get its achievements, or add your own list under ⚙ → Edit "
+                             "achievement list.", "Edit game", "edit")
             elif g.platform == "retro":
                 self._notice("No achievement data yet. Pull it from RetroAchievements when you're ready.",
                              "Pull from RetroAchievements", "fetch")
             elif not g.appid:
                 self._notice("This game isn't linked to Steam, so it has no achievement list. "
-                             "Link it under ⚙ → Edit game if it's on Steam.", "Edit game", "edit")
+                             "Link it under ⚙ → Edit game if it's on Steam, or add your own list "
+                             "under ⚙ → Edit achievement list.", "Edit game", "edit")
             else:
                 self._notice("No achievement data yet. Pull it from Steam when you're ready to start.",
                              "Pull achievements from Steam", "fetch")
@@ -996,7 +1000,8 @@ class GamePage(QWidget):
 
     def _notice_action(self):
         if self.game:
-            {"fetch": self.fetch_data, "edit": self.edit}[self.notice_btn.property("action")].emit(self.game.id)
+            {"fetch": self.fetch_data, "edit": self.edit,
+             "own": self.edit_achievements}[self.notice_btn.property("action")].emit(self.game.id)
 
     def _ach_menu(self, chosen: list, pos):
         if not self.game or not chosen:
@@ -1057,6 +1062,8 @@ class GamePage(QWidget):
         if g.platform == "pc":
             a2 = m.addAction("Import my unlocks and playtime from Steam", lambda: self.import_steam.emit(g.id))
             a2.setEnabled(bool(g.appid))
+        if g.uses_own_achievements:
+            m.addAction("Edit achievement list...", lambda: self.edit_achievements.emit(g.id))
         m.addSeparator()
         if self.achset and self.achset.excluded_count:
             excl = [a.api_name for a in self.achset.items if a.excluded]

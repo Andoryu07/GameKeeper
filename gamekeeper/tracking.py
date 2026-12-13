@@ -16,6 +16,8 @@ def describe(game: Game) -> list[str]:
     rules = triggers.rules_for(game.appid, game.exe)
     if rules and (not rules.needs_save_path or game.save_path):
         out.append(f"{rules.name} save files")
+    if game.platform == "android" and game.emulator:
+        out.append("the Android log while playing, experimental: needs ADB on in the emulator")
     return out
 
 
