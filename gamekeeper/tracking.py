@@ -1,15 +1,18 @@
-"""Where a game's unlocks come from: per-game save-file rules."""
+"""Where a game's unlocks come from: save-file rules and RetroAchievements."""
 from __future__ import annotations
 
-from . import triggers
+import time
 from pathlib import Path
 
-from .storage import Game
+from . import retroach, triggers
+from .storage import Game, Settings
 
 
 def describe(game: Game) -> list[str]:
     """Human-readable list of active unlock sources."""
     out = []
+    if game.platform == "retro" and game.ra_game_id and _ra_settings().ra_api_key:
+        out.append("RetroAchievements")
     rules = triggers.rules_for(game.appid, game.exe)
     if rules and (not rules.needs_save_path or game.save_path):
         out.append(f"{rules.name} save files")
@@ -34,4 +37,17 @@ def read_unlocks(game: Game) -> dict[str, int]:
     if rules and (not rules.needs_save_path or game.save_path):
         rules.save_path = Path(game.save_path) if game.save_path else None
         found.update(rules.read())
+    if game.platform == "retro" and game.ra_game_id:
+        for k, v in retroach.unlocks(game, _ra_settings()).items():
+            found.setdefault(k, v)
     return found
+
+
+_settings_cache: list = [0.0, None]
+
+
+def _ra_settings() -> Settings:
+    """Settings, re-read at most every 30 s (this is called every couple of seconds while playing)."""
+    if _settings_cache[1] is None or time.time() - _settings_cache[0] > 30:
+        _settings_cache[:] = [time.time(), Settings.load()]
+    return _settings_cache[1]

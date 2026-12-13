@@ -79,6 +79,8 @@ class Settings:
     steam_api_key: str = ""
     steam_id: str = ""              # SteamID64 or custom profile name
     ggdeals_api_key: str = ""       # for historical low prices (Expenses)
+    ra_username: str = ""           # RetroAchievements account (retro games)
+    ra_api_key: str = ""            # RetroAchievements web API key
     price_currency: str = "EUR"     # currency shown on the wishlist
     language: str = "english"
     toast_sound: bool = True
