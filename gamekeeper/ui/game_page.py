@@ -844,7 +844,20 @@ class GamePage(QWidget):
         L["Played in GameKeeper"].setText(format_playtime(g.playtime))
         L["Imported from Steam"].setText(format_playtime(g.steam_playtime) if g.steam_playtime else "-")
         L["Collections"].setText(", ".join(g.categories) or "-")
-        L["Steam app"].setText(str(g.appid) if g.appid else "Not linked")
+        link_lbl = self.info.labelForField(L["Steam app"])
+        if g.platform == "retro":
+            link_lbl.setText("RetroAchievements")
+            L["Steam app"].setOpenExternalLinks(True)
+            L["Steam app"].setText(f'<a style="color:{style.ACCENT}" href="https://retroachievements.org/game/'
+                                   f'{g.ra_game_id}">Game #{g.ra_game_id}</a>' if g.ra_game_id else "Not linked")
+        elif g.platform == "android":
+            link_lbl.setText("Google Play")
+            L["Steam app"].setOpenExternalLinks(True)
+            L["Steam app"].setText(f'<a style="color:{style.ACCENT}" href="https://play.google.com/store/apps/'
+                                   f'details?id={g.package}">Store page</a>' if g.package else "-")
+        else:
+            link_lbl.setText("Steam app")
+            L["Steam app"].setText(str(g.appid) if g.appid else "Not linked")
         bad = f"  <span style='color:{style.DANGER}'>(not found)</span>"
         if g.platform == "retro":
             emu = Emulators().get(g.emulator)
@@ -908,7 +921,16 @@ class GamePage(QWidget):
             self.empty.setText("")
             self.empty.show()      # takes up the free space so the notice stays at the top
             self.ach_title.setText(f"<span style='font-size:15px; color:{style.TEXT_BRIGHT}; font-weight:700'>Achievements</span>")
-            if not g.appid:
+            if g.platform == "android":
+                self._notice("Android games have no achievement list. Play time, ratings and reviews "
+                             "work as usual.")
+            elif g.platform == "retro" and not g.ra_game_id:
+                self._notice("This game isn't linked to RetroAchievements yet. Link it under ⚙ → Edit "
+                             "game to get its achievements.", "Edit game", "edit")
+            elif g.platform == "retro":
+                self._notice("No achievement data yet. Pull it from RetroAchievements when you're ready.",
+                             "Pull from RetroAchievements", "fetch")
+            elif not g.appid:
                 self._notice("This game isn't linked to Steam, so it has no achievement list. "
                              "Link it under ⚙ → Edit game if it's on Steam.", "Edit game", "edit")
             else:
@@ -1024,13 +1046,17 @@ class GamePage(QWidget):
         for kind, label in (("cover", "cover"), ("hero", "background"), ("logo", "logo"), ("icon", "icon")):
             art.addAction(f"Set custom {label}...", lambda k=kind: self.set_artwork.emit(g.id, k))
         art.addSeparator()
-        ra = art.addAction("Use Steam artwork again", lambda: self.reset_artwork.emit(g.id))
-        ra.setEnabled(bool(g.custom_art) and bool(g.appid))
+        source = {"retro": "RetroAchievements", "android": "Google Play"}.get(g.platform, "Steam")
+        linked = {"retro": bool(g.ra_game_id), "android": bool(g.package)}.get(g.platform, bool(g.appid))
+        ra = art.addAction(f"Use {source} artwork again", lambda: self.reset_artwork.emit(g.id))
+        ra.setEnabled(bool(g.custom_art) and linked)
         m.addSeparator()
-        a1 = m.addAction("Pull / refresh Steam data", lambda: self.fetch_data.emit(g.id))
-        a2 = m.addAction("Import my unlocks and playtime from Steam", lambda: self.import_steam.emit(g.id))
-        a1.setEnabled(bool(g.appid))
-        a2.setEnabled(bool(g.appid))
+        a1 = m.addAction("Refresh Google Play artwork" if g.platform == "android"
+                         else f"Pull / refresh {source} data", lambda: self.fetch_data.emit(g.id))
+        a1.setEnabled(linked)
+        if g.platform == "pc":
+            a2 = m.addAction("Import my unlocks and playtime from Steam", lambda: self.import_steam.emit(g.id))
+            a2.setEnabled(bool(g.appid))
         m.addSeparator()
         if self.achset and self.achset.excluded_count:
             excl = [a.api_name for a in self.achset.items if a.excluded]

@@ -15,13 +15,14 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from .. import backup, badges, shortcut, steam, tracking
+from .. import android, backup, badges, retroach, shortcut, steam, tracking
 from ..platforms import Emulators, launch_problem
 from .. import wishlist as wishlist_mod
 from ..runner import GameSession
 from ..storage import AchievementSet, Game, Library, Settings
 from . import style
 from .dialogs import AddGameDialog, ArchiveDialog, EditGameDialog, SettingsDialog
+from .retro_dialogs import AddAndroidDialog, AddRomDialog, RomScanDialog
 from .fx import NavButton, fade_in
 from .game_page import GamePage
 from .game_tree import GameTree
@@ -124,7 +125,7 @@ class MainWindow(QMainWindow):
 
     def _shortcuts(self):
         QShortcut(QKeySequence("Ctrl+F"), self, self._focus_search)
-        QShortcut(QKeySequence("Ctrl+N"), self, self.add_game)
+        QShortcut(QKeySequence("Ctrl+N"), self, self.add_menu)
         QShortcut(QKeySequence("Ctrl+,"), self, self.open_settings)
         QShortcut(QKeySequence(Qt.Key_Escape), self, self._escape)
         QShortcut(QKeySequence(Qt.Key_Backspace), self, self._escape)
@@ -233,9 +234,9 @@ class MainWindow(QMainWindow):
         add = QPushButton("+  ADD GAME")
         self.add_btn = add
         add.setObjectName("Primary")
-        add.setToolTip("Add a game (Ctrl+N)")
+        add.setToolTip("Add a PC, retro or Android game (Ctrl+N)")
         add.setCursor(Qt.PointingHandCursor)
-        add.clicked.connect(self.add_game)
+        add.clicked.connect(self.add_menu)
         h.addWidget(add)
         return bar
 
@@ -337,7 +338,7 @@ class MainWindow(QMainWindow):
         p.back.connect(self.show_library)
         p.play.connect(self.play)
         p.edit.connect(self.edit_game)
-        p.fetch_data.connect(self.fetch_steam_data)
+        p.fetch_data.connect(self.fetch_game_data)
         p.import_steam.connect(self.import_steam)
         p.remove.connect(self.remove_game)
         p.toggle_favorite.connect(self.toggle_favorite)
@@ -417,7 +418,7 @@ class MainWindow(QMainWindow):
             games = [g for g in games if f in g.categories]
         q = self.search.text().strip().lower()
         if q:
-            games = [g for g in games if q in g.name.lower()]
+            games = [g for g in games if g.matches(q)]
         sort = self.sort.currentText()
         if f == RECENT and sort == "Name":
             return games
@@ -721,7 +722,6 @@ class MainWindow(QMainWindow):
                 self.library.delete_category(key)
                 if self.current_filter == key:
                     self.current_filter = ALL
-        self.emus = Emulators()
         self.refresh_sidebar()
         self.refresh_grid()
 
@@ -766,18 +766,122 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # games
     # ------------------------------------------------------------------ #
-    def add_game(self):
-        cat = self.current_filter if self.current_filter in self.library.categories else None
-        dlg = AddGameDialog(self.library, cat, self)
-        if not dlg.exec() or not dlg.game:
-            return
-        g = dlg.game
+    def add_menu(self):
+        m = QMenu(self)
+        m.addAction("PC game...", self.add_game)
+        m.addSeparator()
+        m.addAction("Retro game (ROM)...", self.add_rom)
+        m.addAction("Import a ROM folder...", self.import_roms)
+        m.addSeparator()
+        m.addAction("Android game...", self.add_android)
+        btn = self.add_btn
+        m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+
+    def _preset_category(self):
+        return self.current_filter if self.current_filter in self.library.categories else None
+
+    def _added(self, g: Game):
         self.library.add(g)
         self.refresh_sidebar()
         self.refresh_grid()
         self.open_game(g.id)
+
+    def add_game(self):
+        dlg = AddGameDialog(self.library, self._preset_category(), self)
+        if not dlg.exec() or not dlg.game:
+            return
+        self._added(dlg.game)
         if dlg.fetch_now:
-            self.fetch_steam_data(g.id)
+            self.fetch_steam_data(dlg.game.id)
+
+    def add_rom(self, rom: str = ""):
+        dlg = AddRomDialog(self.library, self.settings, self._preset_category(), rom or "", self)
+        if not dlg.exec() or not dlg.game:
+            return
+        self.emus = Emulators()
+        self._added(dlg.game)
+        if dlg.fetch_now:
+            self.fetch_game_data(dlg.game.id)
+
+    def add_android(self):
+        dlg = AddAndroidDialog(self.library, self._preset_category(), self)
+        if not dlg.exec() or not dlg.game:
+            return
+        self.emus = Emulators()
+        self._added(dlg.game)
+        self.fetch_android_data(dlg.game.id, dlg.info)
+
+    def import_roms(self):
+        if getattr(self, "_importing", False):
+            QMessageBox.information(self, "Import ROMs", "An import is already running; see the status bar.")
+            return
+        dlg = RomScanDialog(self.library, self.settings, self)
+        if not dlg.exec() or not dlg.chosen:
+            return
+        self.emus = Emulators()
+        coll = dlg.options["collection"]
+        if coll and coll not in self.library.categories:
+            self.library.add_category(coll)
+        added = []
+        for e in dlg.chosen:
+            emus = self.emus.for_system(e["system"])
+            emu = next((x for x in emus if x.ready), emus[0] if emus else None)
+            g = Game(name=e["name"], exe="", platform="retro", system=e["system"], rom_path=e["path"],
+                     emulator=emu.id if emu else "", ra_game_id=e["ra"]["id"] if e["ra"] else None,
+                     categories=[coll] if coll else [])
+            self.library.games.append(g)
+            g.folder.mkdir(parents=True, exist_ok=True)
+            added.append(g)
+        self.library.save()
+        self.refresh_sidebar()
+        self.refresh_grid()
+        no_emu = sum(1 for g in added if not g.emulator)
+        msg = f"Added {len(added)} retro game(s)."
+        if no_emu:
+            msg += (f"\n\n{no_emu} of them have no emulator yet; set one up under Settings \u2192 Manage "
+                    "emulators, then pick it under Edit game.")
+        linked = [g for g in added if g.ra_game_id]
+        if dlg.options["fetch"] and linked:
+            msg += f"\n\nDownloading box art and achievements for {len(linked)} game(s) in the background."
+            self._run_ra_import(linked)
+        QMessageBox.information(self, "Import ROMs", msg)
+
+    def _run_ra_import(self, games: list):
+        self._importing = True
+        settings, state = self.settings, {"name": ""}
+
+        def job(progress):
+            for i, g in enumerate(games):
+                state["name"] = g.name
+                try:
+                    achset = retroach.pull_game(g, settings)
+                    g.achievements_total, g.achievements_unlocked = achset.total, achset.unlocked_count
+                except retroach.RAError:
+                    raise
+                except Exception:  # noqa: BLE001 - one game failing shouldn't stop the rest
+                    import traceback
+                    traceback.print_exc()
+                progress(i + 1, len(games))
+
+        def on_progress(done, total):
+            self.statusBar().showMessage(f"RetroAchievements: {done}/{total}  \u00b7  {state['name']}")
+            if done % 5 == 0 or done == total:
+                self.library.save()
+                self.refresh_grid()
+
+        def finished(_):
+            self._importing = False
+            self.library.save()
+            self.refresh_grid()
+            self.statusBar().showMessage("Retro games are ready.", 8000)
+
+        def failed(msg):
+            self._importing = False
+            self.library.save()
+            self.refresh_grid()
+            self._error("RetroAchievements download stopped", msg)
+
+        run_async(job, finished, failed, on_progress)
 
     def edit_game(self, game_id: str):
         g = self.library.get(game_id)
@@ -785,7 +889,13 @@ class MainWindow(QMainWindow):
             return
         dlg = EditGameDialog(g, self.library, self)
         if dlg.exec():
+            self.emus = Emulators()
+            g.missing = launch_problem(g, self.emus) is not None
             self._refresh_game(g)
+            if dlg.ra_changed and g.ra_game_id:
+                if QMessageBox.question(self, "RetroAchievements link changed",
+                                        "Pull box art and achievements for the new link now?") == QMessageBox.Yes:
+                    self.fetch_retro_data(g.id)
             if dlg.appid_changed and g.appid:
                 if QMessageBox.question(self, "Steam link changed",
                                         "Pull cover art and achievements for the new Steam link now?") == QMessageBox.Yes:
@@ -941,8 +1051,20 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Review saved." if (rating or text) else "Review deleted.", 5000)
 
     def _fill_missing_artwork(self, g: Game):
-        """Quietly download any artwork a Steam-linked game is missing (once per run)."""
-        if not g.appid or g.id in self._art_checked:
+        """Quietly download any artwork a game is missing (once per run)."""
+        if g.id in self._art_checked:
+            return
+        if g.platform in ("retro", "android"):
+            self._art_checked.add(g.id)
+            if g.cover_path.exists() or "cover" in g.custom_art:
+                return
+            if g.platform == "android" and g.package:
+                run_async(lambda: android.pull_artwork(g), lambda _: self._artwork_changed(g))
+            elif g.ra_game_id and self.settings.ra_username and self.settings.ra_api_key:
+                settings = self.settings
+                run_async(lambda: retroach.pull_game(g, settings), lambda _: self._artwork_changed(g))
+            return
+        if not g.appid:
             return
         self._art_checked.add(g.id)
         need_badge = not badges.badge_file(g).exists()
@@ -987,6 +1109,9 @@ class MainWindow(QMainWindow):
         for k in kinds:
             g.art_path(k).unlink(missing_ok=True)
         self.library.save()
+        if g.platform in ("retro", "android"):
+            self.fetch_game_data(g.id)
+            return
         run_async(lambda: steam.download_artwork(g), lambda _: self._artwork_changed(g))
 
     def save_notes(self, game_id: str, notes: str):
@@ -1249,6 +1374,51 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # steam
     # ------------------------------------------------------------------ #
+    def fetch_game_data(self, game_id: str):
+        """Refresh artwork and achievements from wherever this kind of game gets them."""
+        g = self.library.get(game_id)
+        if not g:
+            return
+        if g.platform == "retro":
+            self.fetch_retro_data(game_id)
+        elif g.platform == "android":
+            self.fetch_android_data(game_id)
+        else:
+            self.fetch_steam_data(game_id)
+
+    def fetch_retro_data(self, game_id: str):
+        g = self.library.get(game_id)
+        if not g:
+            return
+        if not (self.settings.ra_username and self.settings.ra_api_key):
+            QMessageBox.information(self, "RetroAchievements", "Add your RetroAchievements username and Web API "
+                                    "key under Settings first.")
+            return
+        if not g.ra_game_id:
+            QMessageBox.information(self, "RetroAchievements", "Link this game to RetroAchievements under "
+                                    "Edit game first.")
+            return
+        self.statusBar().showMessage(f"Pulling RetroAchievements data for {g.name}...")
+        settings = self.settings
+
+        def done(achset):
+            g.achievements_total, g.achievements_unlocked = achset.total, achset.unlocked_count
+            self._refresh_game(g)
+            self.statusBar().showMessage(f"{g.name}: box art updated, {achset.total} achievements.", 8000)
+
+        run_async(lambda progress: retroach.pull_game(g, settings, progress), done,
+                  lambda e: self._error("Couldn't pull RetroAchievements data", e),
+                  lambda d, t: self.statusBar().showMessage(f"Downloading badges for {g.name}... {d}/{t}"))
+
+    def fetch_android_data(self, game_id: str, info: dict | None = None):
+        g = self.library.get(game_id)
+        if not g or not g.package:
+            return
+        self.statusBar().showMessage(f"Getting {g.name} from Google Play...")
+        run_async(lambda: android.pull_artwork(g, info),
+                  lambda _: (self._artwork_changed(g), self.statusBar().showMessage(f"{g.name}: artwork updated.", 6000)),
+                  lambda e: self._error("Couldn't get the game from Google Play", e))
+
     def fetch_steam_data(self, game_id: str):
         g = self.library.get(game_id)
         if not g or not g.appid:

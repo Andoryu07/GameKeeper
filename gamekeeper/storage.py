@@ -277,6 +277,19 @@ class Game:
             return Path(self.install_dir or Path(self.rom_path).parent)
         return Path(self.install_dir or Path(self.exe).parent)
 
+    def matches(self, query: str) -> bool:
+        """Search: the name, or the system / platform ("gba", "playstation", "android")."""
+        q = query.strip().lower()
+        if not q or q in self.name.lower():
+            return True
+        if self.platform == "android":
+            return q in "android"
+        if self.platform == "retro":
+            from .platforms import SYSTEMS
+            s = SYSTEMS.get(self.system)
+            return bool(s) and (q == s.short.lower() or q == s.id or q in s.name.lower() or q == "retro")
+        return False
+
     @property
     def has_files(self) -> bool:
         """False for games added without any game files (e.g. imported from Steam)."""

@@ -122,7 +122,7 @@ class GameTree(QTreeWidget):
         self.blockSignals(True)
         self.clear()
         for key, label, games in groups:
-            shown = [g for g in games if not q or q in g.name.lower()]
+            shown = [g for g in games if g.matches(q)]
             if q and not shown:
                 continue
             head = QTreeWidgetItem([label])

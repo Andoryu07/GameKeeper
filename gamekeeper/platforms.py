@@ -81,6 +81,72 @@ def systems_for_file(path: str | Path) -> list[System]:
     return [s for s in SYSTEMS.values() if ext and ext in s.extensions]
 
 
+# Folder names people commonly sort ROMs into, used when an extension fits several systems.
+ALIASES: dict[str, tuple[str, ...]] = {
+    "nes": ("nes", "famicom", "nintendo entertainment system"),
+    "snes": ("snes", "super nintendo", "super famicom", "sfc"),
+    "n64": ("n64", "nintendo 64"),
+    "gb": ("gb", "game boy", "gameboy"),
+    "gbc": ("gbc", "game boy color", "gameboy color"),
+    "gba": ("gba", "game boy advance", "gameboy advance"),
+    "nds": ("nds", "ds", "nintendo ds"),
+    "3ds": ("3ds", "nintendo 3ds"),
+    "gc": ("gc", "gcn", "ngc", "gamecube"),
+    "wii": ("wii",),
+    "wiiu": ("wiiu", "wii u"),
+    "switch": ("switch", "nintendo switch"),
+    "ps1": ("ps1", "psx", "psone", "playstation", "playstation 1"),
+    "ps2": ("ps2", "playstation 2"),
+    "psp": ("psp", "playstation portable"),
+    "ps3": ("ps3", "playstation 3"),
+    "genesis": ("genesis", "megadrive", "mega drive", "md"),
+    "segacd": ("segacd", "sega cd", "mega cd", "megacd"),
+    "saturn": ("saturn", "sega saturn"),
+    "dreamcast": ("dreamcast", "dc"),
+    "xbox": ("xbox",),
+}
+
+
+def guess_system(path: str | Path) -> System | None:
+    """The most likely system for a ROM: by extension, then by the folders it's in."""
+    options = systems_for_file(path)
+    if len(options) <= 1:
+        return options[0] if options else None
+    import re
+    for folder in Path(path).parents:
+        words = re.sub(r"[_\-.]+", " ", folder.name.lower()).strip()
+        for s in options:
+            if any(words == a or re.search(rf"\b{re.escape(a)}\b", words) for a in ALIASES.get(s.id, (s.id,))):
+                return s
+    return options[0]
+
+
+def find_roms(root: str | Path, skip: set[str] = frozenset()) -> list[Path]:
+    """Every ROM under a folder. Track files belonging to a .cue/.gdi/.m3u are left out."""
+    import re
+    root = Path(root)
+    known = {e for s in SYSTEMS.values() for e in s.extensions} | set(ARCHIVES)
+    found, parts = [], set()
+    for p in sorted(root.rglob("*")):
+        ext = p.suffix.lower()
+        if not p.is_file() or ext not in known:
+            continue
+        if ext in (".cue", ".gdi", ".m3u"):
+            try:
+                text = p.read_text(errors="ignore")[:20000]
+            except OSError:
+                text = ""
+            for ref in re.findall(r'FILE\s+"([^"]+)"', text) + (
+                    text.splitlines() if ext == ".m3u" else re.findall(r'\S+\.(?:bin|raw|iso)', text, re.I)):
+                parts.add(str((p.parent / ref.strip()).resolve()).lower())
+        if ext == ".zip" and not systems_for_file(p):
+            continue
+        found.append(p)
+    return [p for p in found
+            if str(p.resolve()).lower() not in parts and str(p).lower() not in skip
+            and str(p.resolve()).lower() not in skip]
+
+
 # --------------------------------------------------------------------------- #
 # Emulator profiles
 # --------------------------------------------------------------------------- #

@@ -16,6 +16,9 @@ store client.
 - **Achievements**: pulled from Steam for a game when you choose to (e.g. when
   you start a new playthrough). Unlocks pop up over the game, with icons,
   unlock dates and global rarity.
+- **Retro and Android games**: ROMs run through the emulators you already use
+  (Dolphin, PCSX2, DuckStation, PPSSPP...), with box art and achievements from
+  RetroAchievements. Android games open in BlueStacks, LDPlayer or MuMu Player.
 
 ## Getting started
 
@@ -42,10 +45,10 @@ and you've backed up everything.
 
 ## Adding a game
 
-Click **+ Add game**, pick the game's folder, and check the suggested
+Click **+ Add game → PC game**, pick the game's folder, and check the suggested
 executable. Search Steam to link the game if it's a Steam game; that's what
-gives it cover art and achievements. For emulated or retro games, choose
-"Not a Steam game" and put the ROM path or emulator flags in **Launch options**.
+gives it cover art and achievements. (Retro and Android games have their own
+entries in the same menu; see below.)
 
 Don't have the game files (for example, to keep a record of a game you own
 on Steam)? Tick **I don't have the game files** and just pick the game from
@@ -54,6 +57,66 @@ as *Files not found*, and you can add the files later with **Locate game**.
 
 Untick "Download cover art and achievements now" if you'd rather pull the data
 later from the game's page (**Manage → Steam data**).
+
+## Retro games (ROMs)
+
+First tell GameKeeper about your emulators: **Settings → Manage emulators...**,
+**+ Add emulator**, pick one from the list and choose its `.exe`. The presets
+fill in the right command line and the systems each emulator runs:
+
+| Emulator | Systems | Command line |
+|---|---|---|
+| Dolphin | GameCube, Wii | `-b -e "{rom}"` |
+| PCSX2 | PlayStation 2 | `-batch -- "{rom}"` |
+| DuckStation | PlayStation | `-batch -- "{rom}"` |
+| PPSSPP | PSP | `"{rom}"` |
+| RPCS3, mGBA, Snes9x, Mesen, Project64, simple64, melonDS, Azahar/Citra, Cemu, Ryujinx, Flycast, Kega Fusion, xemu | ... | see the preset |
+
+`{rom}` is replaced by the game's ROM. Anything else can be added as
+"Other emulator" with your own command line.
+
+Then add games in either of two ways:
+
+- **+ Add game → Retro game (ROM)...**: pick one ROM or disc image. The system is
+  worked out from the file type (and the folder it's in, for types like `.iso`
+  that several consoles use), and the game is looked up on RetroAchievements.
+- **+ Add game → Import a ROM folder...**: pick a folder and every ROM inside it
+  (sub-folders too) is listed with its system and RetroAchievements match.
+  Untick what you don't want, fix a system if it guessed wrong, and add them
+  all at once. Multi-disc games with an `.m3u` playlist, and `.bin` tracks
+  belonging to a `.cue`, are added once. ROMs already in your library are skipped.
+
+Play time is tracked the same way as for PC games. Each game's emulator,
+system and ROM can be changed under **Edit game**.
+
+### RetroAchievements
+
+Add your RetroAchievements username and **Web API key** under **Settings →
+Retro and Android games** (find the key on retroachievements.org → Settings →
+Keys). GameKeeper then:
+
+- recognises ROMs by the same fingerprint RetroAchievements uses (cartridge
+  systems), or by name (disc systems), and you can always search by hand;
+- downloads box art, a title-screen banner, the icon and every achievement
+  with its badge and how rare it is;
+- shows your RetroAchievements unlocks in the game's list, checking for new
+  ones while you play.
+
+To earn achievements, log in to RetroAchievements inside the emulator itself
+(Dolphin, PCSX2, DuckStation and PPSSPP have it built in). GameKeeper reads
+your unlocks from your account, so they appear in GameKeeper with a popup.
+
+Use your own dumps of games you own.
+
+## Android games
+
+Set up your Android emulator in **Manage emulators** (BlueStacks, LDPlayer or
+MuMu Player presets; for BlueStacks, the `Pie64` in the command line is the
+instance name, change it if yours is different). Install the game inside the
+emulator as usual, then **+ Add game → Android game...** and paste its Google
+Play link. GameKeeper gets the name, icon and a screenshot for the banner from
+Google Play, and **Play** opens the game straight in the emulator and tracks
+your play time.
 
 ## Achievements
 
@@ -259,7 +322,7 @@ at a time stacked upwards; any more wait their turn. Click a popup to dismiss it
 | Keys | Action |
 |---|---|
 | Ctrl+F | Search games, or achievements on a game's page |
-| Ctrl+N | Add a game |
+| Ctrl+N | Add a game (PC, retro or Android) |
 | Ctrl+, | Settings |
 | Esc / Backspace | Back to the library (or clear the search box) |
 
@@ -271,6 +334,9 @@ gamekeeper/
   storage.py            data folder, library, games, achievements
   scanner.py            finding the game .exe in a folder
   steam.py              Steam search, artwork, achievement data, imports
+  platforms.py          retro systems, emulator profiles, ROM fingerprints, launching
+  retroach.py           RetroAchievements matching, artwork, achievements, unlocks
+  android.py            Android game info from Google Play
   triggers/             loads per-game save-file rules from data/triggers/
   tracking.py           combines unlock sources for a game
   runner.py             launching games, playtime, watching for unlocks

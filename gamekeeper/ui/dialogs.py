@@ -351,18 +351,66 @@ class EditGameDialog(QDialog):
         form.addRow("Notes", self.notes)
         lay.addLayout(form)
 
-        box = QGroupBox("Steam link")
-        b = QVBoxLayout(box)
-        self.linker = SteamLinker(game.appid)
-        self.linker.query.setText(game.name)
-        b.addWidget(self.linker)
-        lay.addWidget(box, 1)
+        self.ra_changed = False
+        self.ra_linker = None
+        if game.platform in ("retro", "android"):
+            self._platform_rows(form, exe_row, save_row, copies_row)
+        if game.platform == "pc":
+            box = QGroupBox("Steam link")
+            b = QVBoxLayout(box)
+            self.linker = SteamLinker(game.appid)
+            self.linker.query.setText(game.name)
+            b.addWidget(self.linker)
+            lay.addWidget(box, 1)
+        elif game.platform == "retro":
+            from .retro_dialogs import RALinker
+            box = QGroupBox("RetroAchievements link")
+            b = QVBoxLayout(box)
+            self.ra_linker = RALinker(Settings.load(), game.system, game.ra_game_id)
+            self.ra_linker.query.setText(game.name)
+            self.system.currentIndexChanged.connect(lambda *_: self.ra_linker.set_system(self.system.currentData()))
+            b.addWidget(self.ra_linker)
+            lay.addWidget(box, 1)
+        else:
+            lay.addStretch(1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setObjectName("Primary")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
+
+    def _platform_rows(self, form: QFormLayout, exe_row, save_row, copies_row):
+        """Retro and Android games are started through an emulator instead of their own .exe."""
+        from .retro_dialogs import EmulatorPicker, _system_combo
+        g = self.game
+        for row in (exe_row, self.install, self.workdir, self.admin, save_row, copies_row):
+            form.setRowVisible(row, False)
+        self.args.setPlaceholderText("Optional extra options for the emulator")
+        if g.platform == "retro":
+            rom_row = QHBoxLayout()
+            self.rom = QLineEdit(g.rom_path)
+            pick = QPushButton("...")
+            pick.setFixedWidth(36)
+            pick.clicked.connect(self._pick_rom)
+            rom_row.addWidget(self.rom, 1)
+            rom_row.addWidget(pick)
+            self.system = _system_combo(g.system)
+            self.emu = EmulatorPicker(g.system, g.emulator)
+            self.system.currentIndexChanged.connect(lambda *_: self.emu.set_system(self.system.currentData()))
+            form.insertRow(1, "ROM", rom_row)
+            form.insertRow(2, "System", self.system)
+            form.insertRow(3, "Emulator", self.emu)
+        else:
+            self.package = QLineEdit(g.package)
+            self.emu = EmulatorPicker("android", g.emulator)
+            form.insertRow(1, "Package", self.package)
+            form.insertRow(2, "Emulator", self.emu)
+
+    def _pick_rom(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose the ROM", self.rom.text())
+        if path:
+            self.rom.setText(path)
 
     def _pick_save(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose the game's save file", self.save_file.text())
@@ -388,7 +436,18 @@ class EditGameDialog(QDialog):
         g.keep_save_copies = self.keep_copies.isChecked()
         g.categories = self.cats.selected()
         g.notes = self.notes.toPlainText()
-        if self.linker.appid != g.appid:
+        if g.platform == "retro":
+            g.rom_path = self.rom.text().strip()
+            g.system = self.system.currentData()
+            g.emulator = self.emu.emulator_id or g.emulator
+            if self.ra_linker.ra_id != g.ra_game_id:
+                g.ra_game_id = self.ra_linker.ra_id
+                self.ra_changed = True
+        elif g.platform == "android":
+            from ..android import package_from
+            g.package = package_from(self.package.text()) or g.package
+            g.emulator = self.emu.emulator_id or g.emulator
+        elif self.linker.appid != g.appid:
             g.appid = self.linker.appid
             self.appid_changed = True
         super().accept()

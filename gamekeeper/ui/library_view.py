@@ -143,7 +143,7 @@ class GameDelegate(QStyledItemDelegate):
         if running:
             strip = ("RUNNING", QColor(style.GREEN))
         elif missing:
-            strip = ("FILES NOT FOUND", QColor(110, 30, 30, 235))
+            strip = (_missing_text(game), QColor(110, 30, 30, 235))
         if strip:
             band = QRect(cover.x(), cover.y(), COVER_W, 22)
             p.fillRect(band, strip[1])
@@ -174,6 +174,21 @@ class GameDelegate(QStyledItemDelegate):
             p.setPen(QColor(style.GOLD))
             p.drawText(QRect(cover.x() + 6, top, 22, 22), Qt.AlignCenter, "\u2605")
 
+        tag = platform_tag(game)
+        if tag:      # which console / Android, top-right of the cover
+            f = p.font()
+            f.setPixelSize(10)
+            f.setBold(True)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, 0.5)
+            p.setFont(f)
+            tw = p.fontMetrics().horizontalAdvance(tag) + 12
+            box = QRect(cover.right() - tw - 5, cover.y() + (27 if strip else 5), tw, 17)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(10, 14, 20, 200))
+            p.drawRoundedRect(box, 3, 3)
+            p.setPen(QColor(style.TEXT_BRIGHT))
+            p.drawText(box, Qt.AlignCenter, tag)
+
         # title + details line
         f = p.font()
         f.setPixelSize(13)
@@ -193,6 +208,25 @@ class GameDelegate(QStyledItemDelegate):
             p.setPen(QColor(style.GOLD))
             p.drawText(line, Qt.AlignRight | Qt.AlignVCenter, f"\u2605 {format_rating(game.rating)}/10")
         p.restore()
+
+
+def platform_tag(game: Game) -> str:
+    if game.platform == "android":
+        return "ANDROID"
+    if game.platform == "retro":
+        from ..platforms import SYSTEMS
+        s = SYSTEMS.get(game.system)
+        return (s.short if s else game.system).upper()
+    return ""
+
+
+def _missing_text(game: Game) -> str:
+    if game.platform == "retro":
+        import os
+        return "NO EMULATOR" if game.rom_path and os.path.exists(game.rom_path) else "ROM NOT FOUND"
+    if game.platform == "android":
+        return "NO EMULATOR"
+    return "FILES NOT FOUND"
 
 
 class LibraryView(QListView):
