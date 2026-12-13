@@ -88,6 +88,9 @@ def _stamp(path) -> tuple:
         return (str(path), 0)
 
 
+
+TROPHY_COLORS = {"platinum": "#9fb7d9", "gold": "#e5b53b", "silver": "#c3c7cc", "bronze": "#c97b3d"}
+
 class Hero(QWidget):
     """Banner artwork with the game's logo (or its name) in the corner.
 
@@ -264,6 +267,8 @@ class AchievementDelegate(QStyledItemDelegate):
         lines: list[tuple[str, str]] = []
         if ach.excluded:
             lines.append(("excluded", style.MUTED))
+        if ach.grade in TROPHY_COLORS:
+            lines.append((f"\u25c6 {ach.grade.capitalize()} trophy", TROPHY_COLORS[ach.grade]))
         if ach.unlocked:
             lines.append(("Unlocked " + _date(ach.unlock_time, with_time=right_w > 150), style.TEXT))
             if ach.source in ("steam", "manual"):
@@ -933,6 +938,9 @@ class GamePage(QWidget):
             elif g.platform == "retro":
                 self._notice("No achievement data yet. Pull it from RetroAchievements when you're ready.",
                              "Pull from RetroAchievements", "fetch")
+            elif g.ps_kind:
+                self._notice(f"Add this {g.ps_kind} game's trophies: import the list from PSNProfiles, with "
+                             "icons, grades and rarity.", "Add trophies", "own")
             elif not g.appid:
                 self._notice("This game isn't linked to Steam, so it has no achievement list. "
                              "Link it under ⚙ → Edit game if it's on Steam, or add your own list "

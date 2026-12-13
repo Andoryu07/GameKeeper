@@ -770,6 +770,7 @@ class MainWindow(QMainWindow):
     def add_menu(self):
         m = QMenu(self)
         m.addAction("PC game...", self.add_game)
+        m.addAction("PlayStation game (PC port / emulator)...", lambda: self.add_game("PS5"))
         m.addSeparator()
         m.addAction("Retro game (ROM)...", self.add_rom)
         m.addAction("Import a ROM folder...", self.import_roms)
@@ -787,13 +788,15 @@ class MainWindow(QMainWindow):
         self.refresh_grid()
         self.open_game(g.id)
 
-    def add_game(self):
-        dlg = AddGameDialog(self.library, self._preset_category(), self)
+    def add_game(self, ps_kind: str = ""):
+        dlg = AddGameDialog(self.library, self._preset_category(), self, ps_kind=ps_kind or "")
         if not dlg.exec() or not dlg.game:
             return
         self._added(dlg.game)
         if dlg.fetch_now:
             self.fetch_steam_data(dlg.game.id)
+        elif dlg.game.ps_kind:      # straight on to its trophy list
+            QTimer.singleShot(250, lambda: self.edit_achievements(dlg.game.id))
 
     def add_rom(self, rom: str = ""):
         dlg = AddRomDialog(self.library, self.settings, self._preset_category(), rom or "", self)

@@ -119,6 +119,7 @@ class Achievement:
     source: str = ""                # "auto" (save files), "steam", "manual"
     excluded: bool = False          # left out of the list and progress (e.g. multiplayer)
     ext_id: str = ""                # your own lists: the store's id for it (e.g. a Google Play Games id)
+    grade: str = ""                 # PlayStation trophies: "platinum", "gold", "silver" or "bronze"
 
     @property
     def title(self) -> str:
@@ -233,6 +234,7 @@ class Game:
     emulator: str = ""              # retro / android: emulator profile id
     package: str = ""               # android: app package name, e.g. com.supercell.clashroyale
     ra_game_id: int | None = None   # RetroAchievements game id
+    ps_kind: str = ""              # a PlayStation game played on PC (port or emulator): "PS5", "PS4", "PS3"...
     save_path: str = ""             # the game's save file, for games whose rules need it
     keep_save_copies: bool = False  # snapshot the save each time it changes (for working out rules)
     notes: str = ""
@@ -291,6 +293,8 @@ class Game:
         """Search: the name, or the system / platform ("gba", "playstation", "android")."""
         q = query.strip().lower()
         if not q or q in self.name.lower():
+            return True
+        if self.ps_kind and (q == self.ps_kind.lower() or (len(q) >= 4 and "playstation".startswith(q))):
             return True
         if self.platform == "android":
             return q in "android"

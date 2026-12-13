@@ -13,7 +13,8 @@ from ..storage import Achievement, AchievementSet, Game
 from . import style
 from .dialogs import _hint
 
-COL_ICON, COL_NAME, COL_DESC, COL_PCT, COL_ID = range(5)
+COL_ICON, COL_NAME, COL_DESC, COL_PCT, COL_GRADE, COL_ID = range(6)
+GRADES = ("platinum", "gold", "silver", "bronze")
 
 
 class PasteDialog(QDialog):
@@ -78,7 +79,7 @@ class CustomAchievementsDialog(QDialog):
                             "points. The Play Games id is optional too: it helps automatic unlocks recognise "
                             "the achievement (they're shown in data/logs/android_achievements.log)."))
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["", "Name", "Description", "Rarity %", "Play Games id"])
+        self.tree.setHeaderLabels(["", "Name", "Description", "Rarity %", "Trophy", "Play Games id"])
         self.tree.setRootIsDecorated(False)
         self.tree.setIconSize(QSize(32, 32))
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -89,17 +90,27 @@ class CustomAchievementsDialog(QDialog):
         self.tree.setColumnWidth(COL_ICON, 44)
         self.tree.setColumnWidth(COL_NAME, 230)
         self.tree.setColumnWidth(COL_PCT, 80)
+        self.tree.setColumnWidth(COL_GRADE, 80)
         self.tree.setColumnWidth(COL_ID, 170)
         lay.addWidget(self.tree, 1)
         for a in self.achset.items:
             self._add_row(a)
+        if not game.ps_kind and not any(a.grade for a in self.achset.items):
+            self.tree.setColumnHidden(COL_GRADE, True)
+        if game.platform != "android":
+            self.tree.setColumnHidden(COL_ID, True)
 
         row = QHBoxLayout()
-        for text, fn in (("+ Add", self._new), ("Import from Exophase...", self._exophase),
+        sites = [("Import from PSNProfiles...", lambda: self._import("psnprofiles")),
+                 ("Import from Exophase...", lambda: self._import("exophase"))]
+        if not game.ps_kind:
+            sites.reverse()
+        primary = sites[0][0]
+        for text, fn in (("+ Add", self._new), *sites,
                          ("Paste list...", self._paste), ("Set icon...", self._set_icon), ("Remove", self._remove)):
             b = QPushButton(text)
             b.clicked.connect(fn)
-            if text == "Import from Exophase...":
+            if text == primary:
                 b.setObjectName("Primary")
             if text == "Remove":
                 b.setObjectName("Danger")
@@ -120,7 +131,7 @@ class CustomAchievementsDialog(QDialog):
     # ------------------------------------------------------------------ #
     def _add_row(self, a: Achievement) -> QTreeWidgetItem:
         it = QTreeWidgetItem(["", a.name, a.description,
-                              "" if a.global_percent is None else f"{a.global_percent:g}", a.ext_id])
+                              "" if a.global_percent is None else f"{a.global_percent:g}", a.grade, a.ext_id])
         it.setData(COL_NAME, Qt.UserRole, a.api_name)
         it.setFlags(it.flags() | Qt.ItemIsEditable | Qt.ItemIsDragEnabled)
         it.setFlags(it.flags() & ~Qt.ItemIsDropEnabled)
@@ -164,9 +175,9 @@ class CustomAchievementsDialog(QDialog):
             QMessageBox.information(self, "Paste achievement list",
                                     f"Added {added}. {skipped} were already in the list and were skipped.")
 
-    def _exophase(self):
-        from .exophase_import import open_import
-        entries = open_import(self.game.name, self)
+    def _import(self, site: str):
+        from .exophase_import import SITES, open_import
+        entries = open_import(self.game.name, self, site)
         if not entries:
             return
         rows = {it.text(COL_NAME).strip().lower(): it for it in self._items()}
@@ -184,12 +195,15 @@ class CustomAchievementsDialog(QDialog):
                 updated += 1
             if e["percent"] is not None:
                 it.setText(COL_PCT, f"{e['percent']:g}")
+            if e.get("grade"):
+                it.setText(COL_GRADE, e["grade"])
+                self.tree.setColumnHidden(COL_GRADE, False)
             if e.get("icon_file"):
                 self._icons[it.data(COL_NAME, Qt.UserRole)] = e["icon_file"]
                 it.setIcon(COL_ICON, QIcon(QPixmap(e["icon_file"])))
         self._count()
-        QMessageBox.information(self, "Import from Exophase",
-                                f"Added {added} achievement(s)" + (f", updated {updated}" if updated else "")
+        QMessageBox.information(self, f"Import from {SITES[site]['name']}",
+                                f"Added {added} {SITES[site]['what']}" + (f", updated {updated}" if updated else "")
                                 + ". Click Save to keep them.")
 
     def _set_icon(self):
@@ -247,6 +261,8 @@ class CustomAchievementsDialog(QDialog):
             except ValueError:
                 a.global_percent = None
             a.ext_id = it.text(COL_ID).strip()
+            grade = it.text(COL_GRADE).strip().lower()
+            a.grade = grade if grade in GRADES else ""
             if api in self._icons:
                 a.icon, a.icon_gray = self._save_icon(api, self._icons[api])
             items.append(a)

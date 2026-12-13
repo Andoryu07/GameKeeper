@@ -211,6 +211,8 @@ class GameDelegate(QStyledItemDelegate):
 
 
 def platform_tag(game: Game) -> str:
+    if game.ps_kind:
+        return game.ps_kind.upper()
     if game.platform == "android":
         return "ANDROID"
     if game.platform == "retro":

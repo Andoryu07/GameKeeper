@@ -107,4 +107,5 @@ def parse_list(text: str) -> list[dict]:
 
 def to_achievements(entries: list[dict]) -> list[Achievement]:
     return [Achievement(api_name=new_id(), name=e["name"], description=e["description"],
-                        global_percent=e["percent"], ext_id=e.get("ext_id", "")) for e in entries if e["name"]]
+                        global_percent=e["percent"], ext_id=e.get("ext_id", ""), grade=e.get("grade", ""))
+            for e in entries if e["name"]]

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
     QDoubleSpinBox, QSpinBox, QVBoxLayout, QWidget,
 )
@@ -134,10 +134,24 @@ class CategoryPicker(QListWidget):
 
 
 # --------------------------------------------------------------------------- #
+PS_KINDS = ("PS5", "PS4", "PS3", "PS2", "PS1", "PS Vita", "PSP")
+
+
+def _kind_combo(current: str = "") -> QComboBox:
+    box = QComboBox()
+    box.addItem("PC game", "")
+    for k in PS_KINDS:
+        box.addItem(f"PlayStation: {k}", k)
+    box.setCurrentIndex(max(0, box.findData(current)))
+    box.setToolTip("A PlayStation game you play on PC (a port or through an emulator): shown with its own tag, "
+                   "and its trophy list comes from PSNProfiles instead of Steam.")
+    return box
+
+
 class AddGameDialog(QDialog):
-    def __init__(self, library: Library, preset_category: str | None = None, parent=None):
+    def __init__(self, library: Library, preset_category: str | None = None, parent=None, ps_kind: str = ""):
         super().__init__(parent)
-        self.setWindowTitle("Add game")
+        self.setWindowTitle("Add PlayStation game" if ps_kind else "Add game")
         self.resize(660, 800)
         self.library = library
         self.game: Game | None = None
@@ -182,6 +196,8 @@ class AddGameDialog(QDialog):
         self.args.setPlaceholderText("Optional, e.g. -windowed  (for retro emulators: the ROM path)")
         self.cats = CategoryPicker(library, [preset_category] if preset_category else [])
         form.addRow("Name", self.name)
+        self.kind = _kind_combo(ps_kind)
+        form.addRow("Kind", self.kind)
         form.addRow("Launch options", self.args)
         self.admin = QCheckBox("Run as administrator")
         self.admin.setToolTip("Windows will ask for permission each time the game starts.")
@@ -201,6 +217,13 @@ class AddGameDialog(QDialog):
         b3.addWidget(_hint("You can also leave this off and pull the data later from the game's page, "
                            "e.g. when you're about to start a new playthrough."))
         lay.addWidget(box3, 1)
+        self.ps_hint = _hint("PlayStation games get their trophy list from PSNProfiles: after adding, the trophy "
+                             "list opens, where <b>Import from PSNProfiles</b> brings in every trophy with its "
+                             "icon, grade and rarity.")
+        lay.addWidget(self.ps_hint)
+        self._steam_box = box3
+        self.kind.currentIndexChanged.connect(self._kind_changed)
+        self._kind_changed()
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText("Add to library")
@@ -254,6 +277,11 @@ class AddGameDialog(QDialog):
             self.name.setText(name)
             self._auto_name = name
 
+    def _kind_changed(self, *_):
+        ps = bool(self.kind.currentData())
+        self._steam_box.setVisible(not ps)
+        self.ps_hint.setVisible(ps)
+
     def _toggle_no_files(self, on: bool):
         for w in self._file_widgets:
             w.setEnabled(not on)
@@ -275,9 +303,10 @@ class AddGameDialog(QDialog):
                 return
             folder = self.folder.text()
             name = self.name.text().strip() or self.linker.app_name or Path(exe).stem
+        ps_kind = self.kind.currentData() or ""
         self.game = Game(name=name, exe=exe, args=self.args.text().strip(),
-                         install_dir=folder, appid=self.linker.appid,
-                         categories=self.cats.selected(), run_as_admin=self.admin.isChecked())
+                         install_dir=folder, appid=None if ps_kind else self.linker.appid,
+                         categories=self.cats.selected(), run_as_admin=self.admin.isChecked(), ps_kind=ps_kind)
         self.fetch_now = self.fetch.isChecked() and self.game.appid is not None
         super().accept()
 
@@ -309,6 +338,9 @@ class EditGameDialog(QDialog):
         self.notes = QPlainTextEdit(game.notes)
         self.notes.setMaximumHeight(70)
         form.addRow("Name", self.name)
+        self.kind = _kind_combo(game.ps_kind)
+        if game.platform == "pc":
+            form.addRow("Kind", self.kind)
         form.addRow("Executable", exe_row)
         form.addRow("Game folder", self.install)
         form.addRow("Launch options", self.args)
@@ -447,9 +479,11 @@ class EditGameDialog(QDialog):
             from ..android import package_from
             g.package = package_from(self.package.text()) or g.package
             g.emulator = self.emu.emulator_id or g.emulator
-        elif self.linker.appid != g.appid:
-            g.appid = self.linker.appid
-            self.appid_changed = True
+        else:
+            g.ps_kind = self.kind.currentData() or ""
+            if self.linker.appid != g.appid:
+                g.appid = self.linker.appid
+                self.appid_changed = True
         super().accept()
 
 

@@ -192,6 +192,20 @@ an achievement's Play Games id (`CgkI...`, which you can copy from that log into
 the list's *Play Games id* column), or its name together with "unlocked", the
 achievement unlocks. Whether a game logs anything at all depends on the game.
 
+## PlayStation games
+
+PlayStation exclusives you play on PC (a PC port, or through an emulator) can be
+kept as their own kind: **+ Add game → PlayStation game...** (or pick a **Kind**
+such as *PlayStation: PS5* when adding or editing any PC game). They launch like
+any PC game, from their folder and `.exe`, and get a PS5 / PS4 / ... tag on their
+cover; searching for "ps5" or "playstation" finds them.
+
+Their trophies come from **PSNProfiles**: after adding the game its trophy list
+opens; click **Import from PSNProfiles...**, open the game's trophy list in the
+browser window (`psnprofiles.com/trophies/...`) and click **Import this page**.
+Every trophy comes in with its icon, grade (platinum, gold, silver, bronze) and
+rarity. Unlock them by right-clicking, as with any game.
+
 ## Achievements
 
 ### Getting the achievement list
@@ -414,7 +428,7 @@ gamekeeper/
   androidlaunch.py      starting the Android emulator, then the game
   android_ach.py        experimental: Android unlocks from the emulator's log
   custom_ach.py         your own achievement lists, reading pasted lists
-  ui/exophase_import.py importing a list from an Exophase page in a built-in browser
+  ui/exophase_import.py importing a list from an Exophase or PSNProfiles page in a built-in browser
   triggers/             loads per-game save-file rules from data/triggers/
   tracking.py           combines unlock sources for a game
   runner.py             launching games, playtime, watching for unlocks
