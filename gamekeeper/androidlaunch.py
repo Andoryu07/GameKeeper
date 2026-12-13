@@ -410,6 +410,73 @@ def _player_log_ready(exe: str, pid: int) -> bool:
     return False
 
 
+def _player_log_sizes(exe: str, pid: int) -> dict[str, int]:
+    """{log file: current size} of the BlueStacks Desktop window process ``pid``."""
+    user = _user_dir(exe)
+    sizes = {}
+    if user and pid > 0:
+        for path in glob.glob(str(user / "logs" / f"player-*-{pid}.log")):
+            try:
+                sizes[path] = os.path.getsize(path)
+            except OSError:
+                pass
+    return sizes
+
+
+def _catalog_has(exe: str, instance: str, package: str) -> bool | None:
+    """Is ``package`` in BlueStacks Desktop's list of installed apps? None if the list can't be read.
+
+    BlueStacks refreshes AppCache\\bst-polaris-catalog.json from Android each time it starts.
+    """
+    import json
+    user = _user_dir(exe)
+    if not user:
+        return None
+    paths = glob.glob(str(user / "instances" / (instance or "*") / "AppCache" / "bst-polaris-catalog.json"))
+    answer = None
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as f:
+                apps = json.load(f).get("apps")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(apps, dict):
+            if package in apps:
+                return True
+            answer = False
+    return answer
+
+
+def _desktop_opened(exe: str, instance: str, package: str, logs: dict[str, int], log,
+                    timeout: float = 10) -> bool:
+    """Did BlueStacks Desktop open ``package``? False when it isn't installed.
+
+    BlueStacks writes "play <package>: not in the catalog" to its log when it
+    ignores an app that isn't installed, and "LaunchActivity(<package>/..."
+    when it opens it. If neither shows up, its list of installed apps decides.
+    """
+    missing, opened = f"play {package}: not in the catalog", f"LaunchActivity({package}/"
+    began = time.time()
+    while logs and time.time() - began < timeout:
+        time.sleep(0.5)
+        for path, start in logs.items():
+            try:
+                with open(path, encoding="utf-8", errors="ignore") as f:
+                    f.seek(start)
+                    text = f.read()
+            except OSError:
+                continue
+            if missing in text:
+                log("BlueStacks: not in its list of installed apps")
+                return False
+            if opened in text:
+                log("BlueStacks opened the game")
+                return True
+    has = _catalog_has(exe, instance, package)
+    log(f"BlueStacks' log didn't say; installed-apps list: {'unreadable' if has is None else has}")
+    return has is not False
+
+
 def _start(emu, package, extra, say, cancelled, log) -> Launched:
     cwd = str(Path(emu.exe).parent)
     play_args = emu.args
@@ -489,15 +556,17 @@ def _start(emu, package, extra, say, cancelled, log) -> Launched:
         argv = build_command(Emulator(name=emu.name, exe=emu.exe, args=play_args), package=package, extra=extra)
         log(f"open game: {argv}")
         follow = proc or _follow(emu)       # before the helper starts, so it isn't the one followed
+        logs = _player_log_sizes(emu.exe, follow.pid)
         launch(argv, cwd)
+        if not _desktop_opened(emu.exe, instance, package, logs, log):
+            raise OSError(_not_installed(package, emu))
         return follow
     if addr:
         out = _adb(adb, "-s", addr, "shell", "monkey", "-p", package, "-c",
                    "android.intent.category.LAUNCHER", "1", timeout=15)
         log(f"adb open game: {out.strip()[-300:]}")
         if "No activities found" in out or "monkey aborted" in out.lower():
-            raise OSError(f"The game ({package}) isn't installed in {emu.name}. Install it from the "
-                          "Play Store inside the emulator first.")
+            raise OSError(_not_installed(package, emu))
         if proc is None:
             proc = _follow(emu)
         return proc
@@ -505,6 +574,11 @@ def _start(emu, package, extra, say, cancelled, log) -> Launched:
     log(f"open game: {argv}")
     started = launch(argv, cwd)
     return proc or started
+
+
+def _not_installed(package: str, emu: Emulator) -> str:
+    return (f"The game ({package}) isn't installed in {emu.name}. Install it from the "
+            "Play Store inside the emulator first.")
 
 
 def _follow(emu: Emulator) -> Launched:

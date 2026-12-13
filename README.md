@@ -135,7 +135,8 @@ with the BlueStacks preset. It starts with
 with `--launch-package={package}`, also when BlueStacks is already open; a
 BlueStacks 5 command line (`--instance ... --cmd launchApp`) is converted when the
 game starts. GameKeeper knows Android has started from BlueStacks' own log, so
-ADB doesn't have to be turned on.
+ADB doesn't have to be turned on. If the game isn't installed in BlueStacks,
+GameKeeper says so (BlueStacks itself would just stay on its home screen).
 
 Play time stops when the emulator's window is closed (BlueStacks' ADB server
 and updater, which keep running in the background, don't count).
