@@ -6,9 +6,10 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from .. import androidlaunch
 from ..platforms import PRESETS, SYSTEMS, Emulator, Emulators
 from . import style
 
@@ -78,12 +79,24 @@ class EmulatorsDialog(QDialog):
         f.addRow("", self.status)
         f.addRow("Command line", self.args)
         f.addRow("", _hint("e.g. -b -e \"{rom}\" for Dolphin, or \"{rom}\" for most emulators."))
+        self.boot = QLineEdit()
+        self.wait = QSpinBox()
+        self.wait.setRange(5, 300)
+        self.wait.setSuffix(" seconds")
+        self.boot_hint = _hint("")
+        self.boot_hint.setOpenExternalLinks(False)
+        self._android_rows = (self.boot, self.wait, self.boot_hint)
+        f.addRow("Start emulator", self.boot)
+        f.addRow("Start-up time", self.wait)
+        f.addRow("", self.boot_hint)
         f.addRow("Runs", self.systems)
+        self.form = f
         body.addWidget(self.form_box, 3)
         lay.addLayout(body, 1)
 
-        for w in (self.name, self.exe, self.args):
+        for w in (self.name, self.exe, self.args, self.boot):
             w.textChanged.connect(self._store)
+        self.wait.valueChanged.connect(self._store)
         self.systems.itemChanged.connect(lambda *_: self._store())
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -125,6 +138,8 @@ class EmulatorsDialog(QDialog):
         self.name.setText(e.name if e else "")
         self.exe.setText(e.exe if e else "")
         self.args.setText(e.args if e else "")
+        self.boot.setText(e.boot_args if e else "")
+        self.wait.setValue(e.boot_wait if e else 40)
         for i in range(self.systems.count()):
             it = self.systems.item(i)
             it.setCheckState(Qt.Checked if e and it.data(Qt.UserRole) in e.systems else Qt.Unchecked)
@@ -138,6 +153,8 @@ class EmulatorsDialog(QDialog):
         e.name = self.name.text().strip() or "Emulator"
         e.exe = self.exe.text().strip()
         e.args = self.args.text().strip()
+        e.boot_args = self.boot.text().strip()
+        e.boot_wait = self.wait.value()
         e.systems = [self.systems.item(i).data(Qt.UserRole) for i in range(self.systems.count())
                      if self.systems.item(i).checkState() == Qt.Checked]
         self.list.item(self.list.currentRow()).setText(self._label(e))
@@ -145,6 +162,21 @@ class EmulatorsDialog(QDialog):
 
     def _update_status(self):
         e = self._current()
+        android = bool(e and e.is_android)
+        for w in self._android_rows:
+            self.form.setRowVisible(w, android)
+        if android:
+            self.boot.setPlaceholderText(androidlaunch.boot_args(Emulator(name="", exe=e.exe)) or
+                                         "Command line that only starts the emulator")
+            text = ("GameKeeper starts the emulator first and opens the game once Android has finished "
+                    "starting. For an exact wait, turn on <b>Android Debug Bridge (ADB)</b> in the emulator's "
+                    "settings; otherwise it waits the start-up time above.")
+            if androidlaunch.kind(e) == "bluestacks":
+                found = androidlaunch.bluestacks_instances()
+                if found:
+                    text += ("<br>BlueStacks instances on this PC: <b>" + ", ".join(sorted(found)) + "</b>. "
+                             "{instance} uses the main one; write a name instead to pick another.")
+            self.boot_hint.setText(text)
         if not e:
             self.status.setText("")
         elif not e.exe:

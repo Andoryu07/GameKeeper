@@ -7,10 +7,10 @@ from pathlib import Path
 import psutil
 from PySide6.QtCore import QThread, Signal
 
-from . import scanner, tracking
+from . import androidlaunch, scanner, tracking
 from .snapshots import Snapshotter
 from .storage import Game
-from .platforms import launch_command
+from .platforms import Emulators, launch_command
 from .winlaunch import LaunchCancelled, NeedsAdmin, launch
 
 POLL_SECONDS = 2
@@ -39,6 +39,7 @@ class GameSession(QThread):
     failed = Signal(str, str)              # game id, error message
     needs_admin = Signal(str)              # game id: exe requires administrator rights
     cancelled = Signal(str)                # game id: user declined the UAC prompt
+    status = Signal(str, str)              # game id, progress message (emulator starting...)
 
     def __init__(self, game: Game, parent=None):
         super().__init__(parent)
@@ -55,7 +56,13 @@ class GameSession(QThread):
         argv: list[str] = []
         try:
             argv, cwd = launch_command(g)
-            proc = launch(argv, cwd, as_admin=g.run_as_admin)
+            if g.platform == "android":
+                # boot the emulator, wait for Android, then open the game
+                emu = Emulators().get(g.emulator)
+                proc = androidlaunch.start(emu, g.package, g.args, lambda msg: self.status.emit(g.id, msg),
+                                           cancelled=lambda: self._stop)
+            else:
+                proc = launch(argv, cwd, as_admin=g.run_as_admin)
         except NeedsAdmin:
             self.needs_admin.emit(g.id)
             return

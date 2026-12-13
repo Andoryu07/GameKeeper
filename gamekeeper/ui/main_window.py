@@ -1193,6 +1193,7 @@ class MainWindow(QMainWindow):
         s.unlocked.connect(self._on_unlock)
         s.ended.connect(self._on_ended)
         s.failed.connect(self._on_failed)
+        s.status.connect(lambda _gid, msg: self.statusBar().showMessage(msg, 15000))
         s.needs_admin.connect(self._on_needs_admin)
         s.cancelled.connect(self._on_cancelled)
         self.sessions[game_id] = s

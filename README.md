@@ -111,12 +111,21 @@ Use your own dumps of games you own.
 ## Android games
 
 Set up your Android emulator in **Manage emulators** (BlueStacks, LDPlayer or
-MuMu Player presets; for BlueStacks, the `Pie64` in the command line is the
-instance name, change it if yours is different). Install the game inside the
-emulator as usual, then **+ Add game → Android game...** and paste its Google
-Play link. GameKeeper gets the name, icon and a screenshot for the banner from
-Google Play, and **Play** opens the game straight in the emulator and tracks
-your play time.
+MuMu Player presets). Install the game inside the emulator as usual, then
+**+ Add game → Android game...** and paste its Google Play link. GameKeeper gets
+the name, icon and a screenshot for the banner from Google Play.
+
+**Play** starts the emulator first, waits until Android has finished starting,
+then opens the game, and tracks your play time. For the most exact wait, turn on
+**Android Debug Bridge (ADB)** in the emulator's own settings (BlueStacks:
+Settings → Advanced); without it GameKeeper waits the emulator's *Start-up
+time* (40 seconds unless you change it). If the emulator is already open, the
+game opens straight away.
+
+For BlueStacks, `{instance}` in the command line means your main BlueStacks
+instance, read from BlueStacks' own settings (instances are named after their
+Android version, e.g. `Pie64` or `Android16`). The Emulators window lists the
+instances on your PC; write one's name instead of `{instance}` to use another.
 
 ## Achievements
 
@@ -337,6 +346,7 @@ gamekeeper/
   platforms.py          retro systems, emulator profiles, ROM fingerprints, launching
   retroach.py           RetroAchievements matching, artwork, achievements, unlocks
   android.py            Android game info from Google Play
+  androidlaunch.py      starting the Android emulator, then the game
   triggers/             loads per-game save-file rules from data/triggers/
   tracking.py           combines unlock sources for a game
   runner.py             launching games, playtime, watching for unlocks

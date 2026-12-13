@@ -156,6 +156,8 @@ class Emulator:
     exe: str = ""
     args: str = '"{rom}"'
     systems: list[str] = field(default_factory=list)       # system ids, or ["android"]
+    boot_args: str = ""        # Android: command line that only starts the emulator (blank = preset's)
+    boot_wait: int = 40        # Android: seconds to wait for start-up when adb isn't available
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
 
     @property
@@ -186,7 +188,7 @@ PRESETS: list[dict] = [
     {"name": "Flycast", "exe_hint": "flycast.exe", "args": '"{rom}"', "systems": ["dreamcast"]},
     {"name": "Kega Fusion", "exe_hint": "Fusion.exe", "args": '"{rom}"', "systems": ["genesis", "sms", "gg", "32x", "segacd"]},
     {"name": "xemu", "exe_hint": "xemu.exe", "args": '-dvd_path "{rom}"', "systems": ["xbox"]},
-    {"name": "BlueStacks", "exe_hint": "HD-Player.exe", "args": '--instance Pie64 --cmd launchApp --package "{package}"', "systems": ["android"]},
+    {"name": "BlueStacks", "exe_hint": "HD-Player.exe", "args": '--instance {instance} --cmd launchApp --package "{package}"', "systems": ["android"]},
     {"name": "LDPlayer", "exe_hint": "ldconsole.exe", "args": 'launchex --index 0 --packagename "{package}"', "systems": ["android"]},
     {"name": "MuMu Player", "exe_hint": "MuMuManager.exe", "args": 'control -v 0 app launch -pkg "{package}"', "systems": ["android"]},
     {"name": "Other emulator", "exe_hint": "", "args": '"{rom}"', "systems": []},
