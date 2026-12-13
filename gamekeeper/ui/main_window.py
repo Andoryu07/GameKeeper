@@ -1216,7 +1216,27 @@ class MainWindow(QMainWindow):
             self._refresh_game(g)
             session_len = int(time.time() - s.started_at) if s else secs
             self.statusBar().showMessage(f"Finished {g.name} - played {session_len // 60} min this session.", 10000)
+            if g.platform == "retro":
+                QTimer.singleShot(500, lambda: self._check_ra_link(g))
         self._update_running_ui()
+
+    def _check_ra_link(self, g: Game):
+        """Unlocks went to another RetroAchievements game: offer to link this one to it."""
+        other = retroach.unlocked_elsewhere(g)
+        if not other:
+            return
+        gid, (title, names) = max(other.items(), key=lambda kv: len(kv[1][1]))
+        shown = ", ".join(f"\u201c{n}\u201d" for n in names[:3]) + (" ..." if len(names) > 3 else "")
+        if QMessageBox.question(
+                self, "RetroAchievements",
+                f"While you played {g.name}, your RetroAchievements account unlocked {shown} in "
+                f"\u201c{title}\u201d (game #{gid}), but {g.name} is linked to game #{g.ra_game_id}.\n\n"
+                f"Your ROM is probably that version of the game. Link {g.name} to \u201c{title}\u201d and "
+                "download its achievements?") != QMessageBox.Yes:
+            return
+        g.ra_game_id = gid
+        self.library.save()
+        self.fetch_retro_data(g.id)
 
     def _update_running_ui(self):
         self._update_tray_tooltip()

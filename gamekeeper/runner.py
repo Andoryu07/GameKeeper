@@ -7,7 +7,7 @@ from pathlib import Path
 import psutil
 from PySide6.QtCore import QThread, Signal
 
-from . import androidlaunch, scanner, tracking
+from . import androidlaunch, retroach, scanner, tracking
 from .snapshots import Snapshotter
 from .storage import Game
 from .platforms import Emulators, launch_command
@@ -90,7 +90,9 @@ class GameSession(QThread):
             # emulators: the game runs while anything from the emulator's folder does
             folders = {program.resolve().parent}
             exe_names = {p.name.lower() for p in scanner.find_executables(program.parent)} | {program.name.lower()}
-        known = set(tracking.read_unlocks(g))   # unlocks that existed before launch
+        if g.platform == "retro":
+            retroach.session_started(g)
+        known = set(tracking.read_unlocks(g, force=True))   # unlocks that existed before launch
         snaps = Snapshotter(g)
         snaps.check()
 
@@ -115,7 +117,7 @@ class GameSession(QThread):
             # one last check, games often save right before exiting
             time.sleep(1)
             snaps.check()
-            for name in tracking.read_unlocks(g):
+            for name in tracking.read_unlocks(g, force=True):
                 if name not in known:
                     self.unlocked.emit(g.id, name, int(time.time()))
         finally:

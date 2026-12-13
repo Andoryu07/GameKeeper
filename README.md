@@ -104,7 +104,18 @@ Keys). GameKeeper then:
 
 To earn achievements, log in to RetroAchievements inside the emulator itself
 (Dolphin, PCSX2, DuckStation and PPSSPP have it built in). GameKeeper reads
-your unlocks from your account, so they appear in GameKeeper with a popup.
+your unlocks from your account every 30 seconds while you play, so they appear
+in GameKeeper with a popup, and checks once more when the game closes.
+
+If nothing unlocks:
+
+- Check the emulator shows its own RetroAchievements popup when you unlock
+  something. If it doesn't, it isn't logged in, or it doesn't recognise your ROM
+  (it says so when the game starts).
+- If your unlocks go to a different version of the game on RetroAchievements
+  (another region or release), GameKeeper notices and, when you close the game,
+  offers to link it to that version.
+- Every check is written to `data/logs/retroachievements.log`.
 
 Use your own dumps of games you own.
 

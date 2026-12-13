@@ -29,7 +29,9 @@ API = "https://retroachievements.org/API"
 MEDIA = "https://media.retroachievements.org"
 CACHE = DATA_DIR / "ra"
 LIST_MAX_AGE = 7 * 24 * 3600
-POLL_SECONDS = 60          # how often unlocks are checked while playing
+POLL_SECONDS = 30          # how often unlocks are checked while playing
+FULL_EVERY = 300           # ...and how often the game's whole list is re-read on top of that
+LOG_FILE = DATA_DIR / "logs" / "retroachievements.log"
 TIMEOUT = 25
 
 session = requests.Session()
@@ -249,23 +251,85 @@ _cache: dict[int, tuple[float, dict[str, int]]] = {}
 _lock = threading.Lock()
 
 
+def _log(msg: str):
+    """A short running log of unlock checks, for working out why something didn't unlock."""
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > 200_000:
+            LOG_FILE.write_text("", encoding="utf-8")
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def recent(settings: Settings, minutes: int = 60) -> list[dict]:
+    """Your latest RetroAchievements unlocks, in any game (newest first)."""
+    data = _get("API_GetUserRecentAchievements", settings, u=settings.ra_username, m=minutes)
+    return data if isinstance(data, list) else []
+
+
+# game id -> {other game id: (title, [achievement titles])}: unlocks earned in a different
+# RetroAchievements game while this one was being played (it's probably linked to the wrong game)
+_elsewhere: dict[int, dict[int, tuple[str, list[str]]]] = {}
+_full: dict[int, float] = {}
+
+
 def unlocks(game: Game, settings: Settings, force: bool = False) -> dict[str, int]:
-    """{achievement id: unlock time} for your RA unlocks in this game."""
+    """{achievement id: unlock time} for your RA unlocks in this game.
+
+    The game's full list is read now and then; in between, your recent unlocks
+    are checked, which is quicker and also shows unlocks landing in another game.
+    """
     if not (game.ra_game_id and settings.ra_username and settings.ra_api_key):
         return {}
+    gid = game.ra_game_id
     with _lock:
-        hit = _cache.get(game.ra_game_id)
+        hit = _cache.get(gid)
         if hit and not force and time.time() - hit[0] < POLL_SECONDS:
             return dict(hit[1])
+    found = dict(hit[1]) if hit else {}
     try:
-        info = game_info(game.ra_game_id, settings)
-    except RAError:
-        return dict(hit[1]) if hit else {}
-    found = {}
-    for a in (info.get("Achievements") or {}).values():
-        t = _ts(a.get("DateEarnedHardcore")) or _ts(a.get("DateEarned"))
-        if t:
-            found[str(a["ID"])] = t
+        if force or not hit or time.time() - _full.get(gid, 0) >= FULL_EVERY:
+            info = game_info(gid, settings)
+            for a in (info.get("Achievements") or {}).values():
+                t = _ts(a.get("DateEarnedHardcore")) or _ts(a.get("DateEarned"))
+                if t:
+                    found[str(a["ID"])] = t
+            _full[gid] = time.time()
+            _log(f"{game.name} (#{gid}): {len(found)} unlocked of {len(info.get('Achievements') or {})}")
+        for a in recent(settings, 60):
+            t, other = _ts(a.get("Date")), int(a.get("GameID") or 0)
+            if other == gid:
+                if str(a.get("AchievementID")) not in found:
+                    _log(f"{game.name}: new unlock {a.get('Title')!r}")
+                found.setdefault(str(a.get("AchievementID")), t)
+            elif other and t >= _session_start.get(gid, time.time()):
+                seen = _elsewhere.setdefault(gid, {}).setdefault(other, (a.get("GameTitle", ""), []))
+                if a.get("Title") not in seen[1]:
+                    seen[1].append(a.get("Title", ""))
+                    _log(f"{game.name} is linked to #{gid}, but {a.get('Title')!r} was unlocked in "
+                         f"{a.get('GameTitle')!r} (#{other})")
+    except RAError as e:
+        _log(f"{game.name}: check failed: {e}")
+        if not hit:
+            return found
     with _lock:
-        _cache[game.ra_game_id] = (time.time(), found)
+        _cache[gid] = (time.time(), found)
     return found
+
+
+_session_start: dict[int, float] = {}
+
+
+def session_started(game: Game):
+    """Call when a game starts: unlocks in other games from now on are reported."""
+    if game.ra_game_id:
+        _session_start[game.ra_game_id] = time.time() - 60
+        _elsewhere.pop(game.ra_game_id, None)
+        _log(f"--- playing {game.name} (#{game.ra_game_id})")
+
+
+def unlocked_elsewhere(game: Game) -> dict[int, tuple[str, list[str]]]:
+    """Unlocks earned in other RetroAchievements games while this one was played."""
+    return dict(_elsewhere.get(game.ra_game_id or 0, {}))

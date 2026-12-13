@@ -30,7 +30,7 @@ def manual_only(game: Game) -> dict[str, str]:
     return dict(rules.manual) if rules else {}
 
 
-def read_unlocks(game: Game) -> dict[str, int]:
+def read_unlocks(game: Game, force: bool = False) -> dict[str, int]:
     """{api name: unlock time} from every source that applies to the game."""
     found: dict[str, int] = {}
     rules = triggers.rules_for(game.appid, game.exe)
@@ -38,7 +38,7 @@ def read_unlocks(game: Game) -> dict[str, int]:
         rules.save_path = Path(game.save_path) if game.save_path else None
         found.update(rules.read())
     if game.platform == "retro" and game.ra_game_id:
-        for k, v in retroach.unlocks(game, _ra_settings()).items():
+        for k, v in retroach.unlocks(game, _ra_settings(), force=force).items():
             found.setdefault(k, v)
     return found
 
