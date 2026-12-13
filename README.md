@@ -200,11 +200,19 @@ such as *PlayStation: PS5* when adding or editing any PC game). They launch like
 any PC game, from their folder and `.exe`, and get a PS5 / PS4 / ... tag on their
 cover; searching for "ps5" or "playstation" finds them.
 
-Their trophies come from **PSNProfiles**: after adding the game its trophy list
-opens; click **Import from PSNProfiles...**, open the game's trophy list in the
-browser window (`psnprofiles.com/trophies/...`) and click **Import this page**.
+Their trophies come from **PSNProfiles**. PSNProfiles blocks built-in browsers,
+so use your own browser for it:
+
+1. Open the game's trophy list on psnprofiles.com (`psnprofiles.com/trophies/...`).
+2. Save it with **Ctrl+S**, as **Webpage, Complete** (this saves the trophy icons too).
+3. In GameKeeper, the game's trophy list opens after adding it (or ⚙ → **Edit
+   achievement list...**): click **Import from PSNProfiles...**, then **Open
+   saved page...** and pick the saved file.
+
 Every trophy comes in with its icon, grade (platinum, gold, silver, bronze) and
-rarity. Unlock them by right-clicking, as with any game.
+rarity. Unlock them by right-clicking, as with any game. **Open saved page...**
+works for Exophase pages too. If a page won't open in the built-in browser, the
+reason is written to `data/logs/browser.log`.
 
 ## Achievements
 
