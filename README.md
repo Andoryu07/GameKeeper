@@ -125,7 +125,12 @@ game opens straight away.
 For BlueStacks, `{instance}` in the command line means your main BlueStacks
 instance, read from BlueStacks' own settings (instances are named after their
 Android version, e.g. `Pie64` or `Android16`). The Emulators window lists the
-instances on your PC; write one's name instead of `{instance}` to use another.
+instances on your PC; write one's name instead of `{instance}` to use another. If BlueStacks'
+instance list can't be found (newer editions such as BlueStacks_polar keep it
+elsewhere), no instance is named and BlueStacks opens its default one.
+
+Each Android start is written to `data/logs/android_launch.log` (what was found,
+what was run), which helps when a game doesn't open.
 
 ## Achievements
 

@@ -172,10 +172,13 @@ class EmulatorsDialog(QDialog):
                     "starting. For an exact wait, turn on <b>Android Debug Bridge (ADB)</b> in the emulator's "
                     "settings; otherwise it waits the start-up time above.")
             if androidlaunch.kind(e) == "bluestacks":
-                found = androidlaunch.bluestacks_instances()
+                found = androidlaunch.bluestacks_instances(e.exe)
                 if found:
                     text += ("<br>BlueStacks instances on this PC: <b>" + ", ".join(sorted(found)) + "</b>. "
                              "{instance} uses the main one; write a name instead to pick another.")
+                else:
+                    text += ("<br>BlueStacks' instance list wasn't found, so BlueStacks will open its default "
+                             "instance. Each start is written to data/logs/android_launch.log.")
             self.boot_hint.setText(text)
         if not e:
             self.status.setText("")

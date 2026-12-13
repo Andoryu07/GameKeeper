@@ -27,11 +27,30 @@ from pathlib import Path
 import psutil
 
 from .platforms import Emulator, build_command, split_args
+from .storage import DATA_DIR
 from .winlaunch import Launched, launch
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 BOOT_TIMEOUT = 180          # never wait longer than this for Android to start
 ADB_GRACE = 25              # give up on adb if it can't connect this long after start
+LOG_FILE = DATA_DIR / "logs" / "android_launch.log"
+
+
+class _Log:
+    """What the last Android start found and did, for working out problems."""
+
+    def __init__(self):
+        self.lines: list[str] = []
+
+    def __call__(self, msg: str):
+        self.lines.append(time.strftime("%H:%M:%S ") + msg)
+
+    def save(self):
+        try:
+            LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            LOG_FILE.write_text("\n".join(self.lines) + "\n", encoding="utf-8")
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------- #
@@ -65,37 +84,84 @@ def boot_args(emu: Emulator) -> str:
 # --------------------------------------------------------------------------- #
 # BlueStacks instances
 # --------------------------------------------------------------------------- #
-def _bluestacks_conf() -> Path | None:
-    places = []
+def _bluestacks_confs(exe: str = "") -> list[Path]:
+    """Every bluestacks.conf on this PC, the one belonging to ``exe``'s install first.
+
+    BlueStacks keeps it in a data folder named like its install folder
+    (BlueStacks_nxt, BlueStacks_polar, ...), usually under ProgramData; the
+    registry says where when it's somewhere else.
+    """
+    install = Path(exe).parent if exe else None
+    places: list[Path] = []
     if os.name == "nt":
         try:
             import winreg
-            for name in ("BlueStacks_nxt", "BlueStacks_msi5", "BlueStacks_nxt_cn"):
-                try:
-                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\{name}") as k:
-                        places.append(Path(winreg.QueryValueEx(k, "UserDefinedDir")[0]) / "bluestacks.conf")
-                except OSError:
-                    pass
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, "SOFTWARE") as root:
+                i = 0
+                while True:
+                    try:
+                        name = winreg.EnumKey(root, i)
+                    except OSError:
+                        break
+                    i += 1
+                    if not name.lower().startswith("bluestacks"):
+                        continue
+                    try:
+                        with winreg.OpenKey(root, name) as k:
+                            for value in ("UserDefinedDir", "DataDir", "LogDir"):
+                                try:
+                                    d = Path(winreg.QueryValueEx(k, value)[0])
+                                except OSError:
+                                    continue
+                                places += [d / "bluestacks.conf", d.parent / "bluestacks.conf"]
+                    except OSError:
+                        pass
         except ImportError:
             pass
-    root = os.environ.get("ProgramData", r"C:\ProgramData")
-    places += [Path(p) for p in sorted(glob.glob(os.path.join(root, "BlueStacks*", "bluestacks.conf")))]
-    return next((p for p in places if p.exists()), None)
-
-
-def bluestacks_instances() -> dict[str, dict[str, str]]:
-    """{instance name: {setting: value}} read from BlueStacks' bluestacks.conf."""
-    conf = _bluestacks_conf()
-    if not conf:
-        return {}
-    found: dict[str, dict[str, str]] = {}
-    try:
-        text = conf.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return {}
-    for m in re.finditer(r'^bst\.instance\.([^.\s]+)\.(\S+?)="(.*)"\s*$', text, re.M):
-        found.setdefault(m.group(1), {})[m.group(2)] = m.group(3)
+    for env in ("ProgramData", "LOCALAPPDATA", "APPDATA"):
+        base = os.environ.get(env) or (r"C:\ProgramData" if env == "ProgramData" else "")
+        if not base:
+            continue
+        if install:
+            places.append(Path(base) / install.name / "bluestacks.conf")
+        places += [Path(p) for p in sorted(glob.glob(os.path.join(base, "*BlueStacks*", "bluestacks.conf")))]
+        places += [Path(p) for p in sorted(glob.glob(os.path.join(base, "*BlueStacks*", "*", "bluestacks.conf")))]
+    if install:
+        places += [install / "bluestacks.conf", install.parent / "bluestacks.conf"]
+    seen, found = set(), []
+    for p in places:
+        key = str(p).lower()
+        if key not in seen and p.exists():
+            seen.add(key)
+            found.append(p)
+    if install:      # the data folder named like the install folder wins
+        found.sort(key=lambda p: install.name.lower() not in str(p).lower())
     return found
+
+
+def bluestacks_instances(exe: str = "") -> dict[str, dict[str, str]]:
+    """{instance name: {setting: value}} read from BlueStacks' bluestacks.conf.
+
+    When there's no conf with instances, the folders in its Engine folder are used.
+    """
+    confs = _bluestacks_confs(exe)
+    for conf in confs:
+        try:
+            text = conf.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        found: dict[str, dict[str, str]] = {}
+        for m in re.finditer(r'^bst\.instance\.([^.\s]+)\.(\S+?)\s*=\s*"(.*)"\s*$', text, re.M):
+            found.setdefault(m.group(1), {})[m.group(2)] = m.group(3)
+        if found:
+            return found
+    for conf in confs:
+        engine = conf.parent / "Engine"
+        if engine.is_dir():
+            names = [d.name for d in engine.iterdir() if d.is_dir() and d.name.lower() not in ("manager", "userdata")]
+            if names:
+                return {n: {} for n in names}
+    return {}
 
 
 def _instance_in(args: str) -> str:
@@ -104,15 +170,23 @@ def _instance_in(args: str) -> str:
 
 
 def pick_instance(wanted: str, instances: dict) -> str:
-    """The instance to use: the one asked for if it exists, else the main one."""
-    if not instances or wanted in instances:
+    """The instance to use: the one asked for if it exists, else the main one.
+
+    "" when BlueStacks' instance list couldn't be read: then no instance is
+    named at all and BlueStacks opens its default one.
+    """
+    if wanted in instances:
         return wanted
+    if not instances:
+        return wanted if wanted not in ("", "{instance}", "Pie64") else ""
     # clones are called e.g. Pie64_1; the one without a number is the main instance
     main = [n for n in instances if not re.search(r"_\d+$", n)]
     return (main or sorted(instances))[0]
 
 
 def _fix_instance(args: str, instance: str) -> str:
+    if not instance:      # unknown: leave --instance out
+        return re.sub(r'--instance\s+"?[^"\s]+"?\s*', "", args).strip()
     if "{instance}" in args:
         return args.replace("{instance}", instance)
     return re.sub(r'(--instance\s+)"?[^"\s]+"?', lambda m: m.group(1) + instance, args)
@@ -142,10 +216,12 @@ def _adb(adb: str, *args: str, timeout: float = 8) -> str:
 def _adb_addresses(emu: Emulator, instance: str) -> list[str]:
     ports = []
     if kind(emu) == "bluestacks":
-        port = bluestacks_instances().get(instance, {}).get("status.adb_port")
+        info = bluestacks_instances(emu.exe)
+        port = info.get(instance, {}).get("status.adb_port")
         if port:
             ports.append(port)
-        ports += ["5555", "5556", "5565"]
+        ports += [v.get("status.adb_port") for v in info.values() if v.get("status.adb_port")]
+        ports += ["5555", "5556", "5565", "5575", "5585", "5595"]
     elif kind(emu) == "mumu":
         ports += ["16384", "7555"]
     else:
@@ -153,10 +229,17 @@ def _adb_addresses(emu: Emulator, instance: str) -> list[str]:
     return [f"127.0.0.1:{p}" for p in dict.fromkeys(ports)]
 
 
+def _devices(adb: str) -> list[str]:
+    out = _adb(adb, "devices")
+    return [line.split("\t")[0] for line in out.splitlines() if line.endswith("\tdevice")]
+
+
 def _booted(adb: str, addresses: list[str]) -> str | None:
     """The adb address of an emulator that has finished starting Android, if any."""
     for addr in addresses:
-        _adb(adb, "connect", addr, timeout=4)
+        _adb(adb, "connect", addr, timeout=3)
+    # anything adb can see counts, whatever port the emulator picked
+    for addr in dict.fromkeys([a for a in addresses if a in _devices(adb)] + _devices(adb)):
         if _adb(adb, "-s", addr, "shell", "getprop", "sys.boot_completed").strip() == "1":
             return addr
     return None
@@ -179,23 +262,41 @@ def start(emu: Emulator, package: str, extra: str = "", status=None, cancelled=l
     Returns the emulator process to follow for play time. ``status`` gets short
     progress messages for the UI.
     """
-    say = status or (lambda _msg: None)
+    log = _Log()
+    try:
+        return _start(emu, package, extra, status or (lambda _msg: None), cancelled, log)
+    except Exception as e:
+        log(f"failed: {e}")
+        raise
+    finally:
+        log.save()
+
+
+def _start(emu, package, extra, say, cancelled, log) -> Launched:
     cwd = str(Path(emu.exe).parent)
     play_args = emu.args
     boot = boot_args(emu)
     instance = ""
     if kind(emu) == "bluestacks":
-        instances = bluestacks_instances()
-        instance = pick_instance(_instance_in(play_args) or _instance_in(boot) or "Pie64", instances)
+        log("bluestacks.conf found: " + (", ".join(map(str, _bluestacks_confs(emu.exe))) or "none"))
+        instances = bluestacks_instances(emu.exe)
+        log("instances: " + (", ".join(instances) or "none found"))
+        instance = pick_instance(_instance_in(play_args) or _instance_in(boot) or "{instance}", instances)
+        log(f"using instance: {instance or '(default, none named)'}")
         play_args, boot = _fix_instance(play_args, instance), _fix_instance(boot, instance)
         if instance and not _instance_in(play_args):
             play_args = f"--instance {instance} {play_args}"
 
     adb = _find_adb(emu)
     addresses = _adb_addresses(emu, instance)
+    log(f"emulator: {emu.exe}")
+    log(f"adb: {adb or 'not found'}; trying {', '.join(addresses)}")
     proc = None
-    if not emulator_running(emu) and boot:
+    running = emulator_running(emu)
+    log(f"already running: {running}")
+    if not running and (boot or kind(emu) == "bluestacks"):
         say(f"Starting {emu.name}...")
+        log(f"start: {[emu.exe, *split_args(boot)]}")
         proc = launch([emu.exe, *split_args(boot)], cwd)
         began = time.time()
         addr, adb_ok = None, bool(adb)
@@ -206,12 +307,14 @@ def start(emu: Emulator, package: str, extra: str = "", status=None, cancelled=l
                 if addr:
                     break
                 # adb never answered (it's off in the emulator's settings): wait the set time instead
-                if time.time() - began > ADB_GRACE and not _adb(adb, "devices").count("\tdevice"):
+                if time.time() - began > ADB_GRACE and not _devices(adb):
+                    log("adb sees no emulator, waiting the start-up time instead")
                     adb_ok = False
             if not adb_ok and time.time() - began >= max(emu.boot_wait, 5):
                 break
             if not proc.alive() and not emulator_running(emu):
                 raise OSError(f"{emu.name} closed while starting.")
+        log(f"ready after {time.time() - began:.0f}s" + (f" (adb {addr})" if addr else " (timed)"))
         if cancelled():
             return proc
         time.sleep(3 if addr else 1)        # let the home screen settle
@@ -222,6 +325,7 @@ def start(emu: Emulator, package: str, extra: str = "", status=None, cancelled=l
     if addr:
         out = _adb(adb, "-s", addr, "shell", "monkey", "-p", package, "-c",
                    "android.intent.category.LAUNCHER", "1", timeout=15)
+        log(f"adb open game: {out.strip()[-300:]}")
         if "No activities found" in out or "monkey aborted" in out.lower():
             raise OSError(f"The game ({package}) isn't installed in {emu.name}. Install it from the "
                           "Play Store inside the emulator first.")
@@ -229,6 +333,7 @@ def start(emu: Emulator, package: str, extra: str = "", status=None, cancelled=l
             proc = _follow(emu)
         return proc
     argv = build_command(Emulator(name=emu.name, exe=emu.exe, args=play_args), package=package, extra=extra)
+    log(f"open game: {argv}")
     started = launch(argv, cwd)
     return proc or started
 
