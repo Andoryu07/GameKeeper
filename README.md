@@ -167,7 +167,16 @@ what was run), which helps when a game doesn't open.
 
 Google Play doesn't share achievement lists with other programs, so you make
 your own: on an Android game's page click **Add achievements** (or ⚙ → **Edit
-achievement list...**). Add them one by one, or **Paste list...**: select a
+achievement list...**).
+
+The quickest way is **Import from Exophase...**: a small browser window opens
+(searching for the game), you open the game's achievements page on Exophase,
+and click **Import this page**. Names, descriptions, icons and the percentage
+of Exophase players who have each one (its rarity, which decides its points)
+are added in one go; achievements already in your list get those filled in.
+The browser keeps its own data in `data/browser`.
+
+You can also add them one by one, or **Paste list...**: select a
 game's achievements on a website in your browser, copy, and paste. GameKeeper
 understands one per line (`Name - Description`), blocks separated by empty
 lines, and website text where each achievement ends with its percentage (that
@@ -405,6 +414,7 @@ gamekeeper/
   androidlaunch.py      starting the Android emulator, then the game
   android_ach.py        experimental: Android unlocks from the emulator's log
   custom_ach.py         your own achievement lists, reading pasted lists
+  ui/exophase_import.py importing a list from an Exophase page in a built-in browser
   triggers/             loads per-game save-file rules from data/triggers/
   tracking.py           combines unlock sources for a game
   runner.py             launching games, playtime, watching for unlocks

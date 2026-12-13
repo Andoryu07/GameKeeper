@@ -95,11 +95,11 @@ class CustomAchievementsDialog(QDialog):
             self._add_row(a)
 
         row = QHBoxLayout()
-        for text, fn in (("+ Add", self._new), ("Paste list...", self._paste), ("Set icon...", self._set_icon),
-                         ("Remove", self._remove)):
+        for text, fn in (("+ Add", self._new), ("Import from Exophase...", self._exophase),
+                         ("Paste list...", self._paste), ("Set icon...", self._set_icon), ("Remove", self._remove)):
             b = QPushButton(text)
             b.clicked.connect(fn)
-            if text == "Paste list...":
+            if text == "Import from Exophase...":
                 b.setObjectName("Primary")
             if text == "Remove":
                 b.setObjectName("Danger")
@@ -163,6 +163,34 @@ class CustomAchievementsDialog(QDialog):
         if skipped:
             QMessageBox.information(self, "Paste achievement list",
                                     f"Added {added}. {skipped} were already in the list and were skipped.")
+
+    def _exophase(self):
+        from .exophase_import import open_import
+        entries = open_import(self.game.name, self)
+        if not entries:
+            return
+        rows = {it.text(COL_NAME).strip().lower(): it for it in self._items()}
+        added = updated = 0
+        for e in entries:
+            it = rows.get(e["name"].strip().lower())
+            if it is None:
+                a = custom_ach.to_achievements([e])[0]
+                it = self._add_row(a)
+                rows[e["name"].strip().lower()] = it
+                added += 1
+            else:
+                if e["description"]:
+                    it.setText(COL_DESC, e["description"])
+                updated += 1
+            if e["percent"] is not None:
+                it.setText(COL_PCT, f"{e['percent']:g}")
+            if e.get("icon_file"):
+                self._icons[it.data(COL_NAME, Qt.UserRole)] = e["icon_file"]
+                it.setIcon(COL_ICON, QIcon(QPixmap(e["icon_file"])))
+        self._count()
+        QMessageBox.information(self, "Import from Exophase",
+                                f"Added {added} achievement(s)" + (f", updated {updated}" if updated else "")
+                                + ". Click Save to keep them.")
 
     def _set_icon(self):
         chosen = self.tree.selectedItems()
