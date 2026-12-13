@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import badges, tracking
+from ..platforms import SYSTEMS, Emulators, launch_problem
 from ..runner import format_playtime
 from ..storage import Achievement, AchievementSet, Game
 from . import style
@@ -782,7 +783,7 @@ class GamePage(QWidget):
             self.load_review()
             self.notes_edit.setPlainText(game.notes)
         self.hero.set_game(game)
-        missing = not os.path.exists(game.exe)
+        missing = launch_problem(game) is not None
         self.play_btn.setVisible(not missing)
         self.locate_btn.setVisible(missing)
         self.manual = tracking.manual_only(game)
@@ -844,9 +845,21 @@ class GamePage(QWidget):
         L["Imported from Steam"].setText(format_playtime(g.steam_playtime) if g.steam_playtime else "-")
         L["Collections"].setText(", ".join(g.categories) or "-")
         L["Steam app"].setText(str(g.appid) if g.appid else "Not linked")
-        exe_ok = bool(g.exe) and os.path.exists(g.exe)
-        L["Executable"].setText(f"<span style='color:{style.MUTED}'>No game files added</span>" if not g.exe else
-                                g.exe + ("" if exe_ok else f"  <span style='color:{style.DANGER}'>(not found)</span>"))
+        bad = f"  <span style='color:{style.DANGER}'>(not found)</span>"
+        if g.platform == "retro":
+            emu = Emulators().get(g.emulator)
+            sysname = SYSTEMS[g.system].name if g.system in SYSTEMS else g.system
+            L["Executable"].setText(f"{g.rom_path}{'' if os.path.exists(g.rom_path) else bad}<br>"
+                                    f"<span style='color:{style.MUTED}'>{sysname} \u00b7 "
+                                    f"{emu.name if emu else 'no emulator chosen'}</span>")
+        elif g.platform == "android":
+            emu = Emulators().get(g.emulator)
+            L["Executable"].setText(f"{g.package or '-'}<br><span style='color:{style.MUTED}'>Android \u00b7 "
+                                    f"{emu.name if emu else 'no emulator chosen'}</span>")
+        else:
+            exe_ok = bool(g.exe) and os.path.exists(g.exe)
+            L["Executable"].setText(f"<span style='color:{style.MUTED}'>No game files added</span>" if not g.exe else
+                                    g.exe + ("" if exe_ok else bad))
         L["Executable"].setTextFormat(Qt.RichText)
         L["Folder"].setText(str(g.game_dir) if g.has_files else "-")
 

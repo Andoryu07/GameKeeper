@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import shlex
 import subprocess
 
 ERROR_ELEVATION_REQUIRED = 740
@@ -41,10 +40,10 @@ class Launched:
             self._handle = None
 
 
-def launch(exe: str, args: str, cwd: str, as_admin: bool = False) -> Launched:
+def launch(argv: list[str], cwd: str, as_admin: bool = False) -> Launched:
+    """Start a program. ``argv`` is [program, arg, ...]."""
     if as_admin and os.name == "nt":
-        return _launch_elevated(exe, args, cwd)
-    argv = [exe, *(shlex.split(args, posix=(os.name != "nt")) if args else [])]
+        return _launch_elevated(argv[0], subprocess.list2cmdline(argv[1:]), cwd)
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     try:
         proc = subprocess.Popen(argv, cwd=cwd, creationflags=flags)

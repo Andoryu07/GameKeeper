@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import backup, badges, shortcut, steam, tracking
+from ..platforms import Emulators, launch_problem
 from .. import wishlist as wishlist_mod
 from ..runner import GameSession
 from ..storage import AchievementSet, Game, Library, Settings
@@ -70,6 +71,7 @@ class MainWindow(QMainWindow):
         self.toasts = ToastManager()
         self._apply_settings()
         self.current_filter = ALL
+        self.emus = Emulators()
         self._art_checked: set[str] = set()
 
         root = QWidget()
@@ -386,7 +388,7 @@ class MainWindow(QMainWindow):
     def refresh_game_list(self, *_):
         """The sidebar's game list, grouped by collection like Steam's library."""
         for g in self.library.games:
-            g.missing = not g.exe or not os.path.exists(g.exe)
+            g.missing = launch_problem(g, self.emus) is not None
         current = self.page.game.id if self.stack.currentIndex() == 1 and self.page.game else None
         self.tree.running = set(self.sessions)
         self.tree.active_group = self.current_filter if self.current_filter not in (ALL, RECENT) else ""
@@ -433,7 +435,7 @@ class MainWindow(QMainWindow):
         names = {ALL: "All games", FAVORITES: "Favorites", RECENT: "Recently played", UNCATEGORIZED: "Uncategorized"}
         self.heading.setText(names.get(self.current_filter, self.current_filter).upper())
         for g in self.library.games:     # flag games whose files are gone (shown greyed out)
-            g.missing = not os.path.exists(g.exe)
+            g.missing = launch_problem(g, self.emus) is not None
         games = self._filtered()
         self.grid.set_games(games)
         self.refresh_game_list(games)
@@ -719,6 +721,7 @@ class MainWindow(QMainWindow):
                 self.library.delete_category(key)
                 if self.current_filter == key:
                     self.current_filter = ALL
+        self.emus = Emulators()
         self.refresh_sidebar()
         self.refresh_grid()
 
@@ -1051,14 +1054,9 @@ class MainWindow(QMainWindow):
         g = self.library.get(game_id)
         if not g or game_id in self.sessions:
             return
-        if not g.exe:
-            QMessageBox.information(self, "Can't start game",
-                                    f"{g.name} was added without game files. Use Locate game to point "
-                                    "GameKeeper at its executable.")
-            return
-        if not os.path.exists(g.exe):
-            QMessageBox.warning(self, "Can't start game",
-                                f"The executable wasn't found:\n{g.exe}\n\nUse Edit to point to its new location.")
+        problem = launch_problem(g, self.emus)
+        if problem:
+            QMessageBox.information(self, "Can't start game", problem)
             return
         self._sync_unlocks(g)
         now = int(time.time())

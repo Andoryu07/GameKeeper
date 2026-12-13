@@ -10,6 +10,7 @@ from PySide6.QtCore import QThread, Signal
 from . import scanner, tracking
 from .snapshots import Snapshotter
 from .storage import Game
+from .platforms import launch_command
 from .winlaunch import LaunchCancelled, NeedsAdmin, launch
 
 POLL_SECONDS = 2
@@ -51,8 +52,10 @@ class GameSession(QThread):
 
     def run(self):
         g = self.game
+        argv: list[str] = []
         try:
-            proc = launch(g.exe, g.args, g.run_dir, as_admin=g.run_as_admin)
+            argv, cwd = launch_command(g)
+            proc = launch(argv, cwd, as_admin=g.run_as_admin)
         except NeedsAdmin:
             self.needs_admin.emit(g.id)
             return
@@ -60,15 +63,21 @@ class GameSession(QThread):
             self.cancelled.emit(g.id)
             return
         except OSError as e:
-            self.failed.emit(g.id, f"Couldn't start {Path(g.exe).name}: {e}")
+            self.failed.emit(g.id, f"Couldn't start {Path(argv[0]).name if argv else g.name}: {e}")
             return
 
         self.started_at = time.time()
         last_cp = self.last_checkpoint = self.started_at
-        folders = {Path(g.exe).resolve().parent, g.game_dir.resolve()}
-        # Names of the game's executables. An elevated game hides its path
-        # from non-elevated programs, but its name is still visible.
-        exe_names = {p.name.lower() for p in scanner.find_executables(g.game_dir)} | {Path(g.exe).name.lower()}
+        program = Path(argv[0])
+        if g.platform == "pc":
+            folders = {program.resolve().parent, g.game_dir.resolve()}
+            # Names of the game's executables. An elevated game hides its path
+            # from non-elevated programs, but its name is still visible.
+            exe_names = {p.name.lower() for p in scanner.find_executables(g.game_dir)} | {program.name.lower()}
+        else:
+            # emulators: the game runs while anything from the emulator's folder does
+            folders = {program.resolve().parent}
+            exe_names = {p.name.lower() for p in scanner.find_executables(program.parent)} | {program.name.lower()}
         known = set(tracking.read_unlocks(g))   # unlocks that existed before launch
         snaps = Snapshotter(g)
         snaps.check()

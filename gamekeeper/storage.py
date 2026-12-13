@@ -224,6 +224,12 @@ class Game:
     achievements_total: int = 0     # cached for the grid
     achievements_unlocked: int = 0
     run_as_admin: bool = False
+    platform: str = "pc"            # "pc", "retro" or "android"
+    system: str = ""                # retro: system id (see platforms.SYSTEMS)
+    rom_path: str = ""              # retro: the ROM / disc image
+    emulator: str = ""              # retro / android: emulator profile id
+    package: str = ""               # android: app package name, e.g. com.supercell.clashroyale
+    ra_game_id: int | None = None   # RetroAchievements game id
     save_path: str = ""             # the game's save file, for games whose rules need it
     keep_save_copies: bool = False  # snapshot the save each time it changes (for working out rules)
     notes: str = ""
@@ -265,11 +271,17 @@ class Game:
 
     @property
     def game_dir(self) -> Path:
+        if self.platform == "retro" and self.rom_path:
+            return Path(self.install_dir or Path(self.rom_path).parent)
         return Path(self.install_dir or Path(self.exe).parent)
 
     @property
     def has_files(self) -> bool:
         """False for games added without any game files (e.g. imported from Steam)."""
+        if self.platform == "retro":
+            return bool(self.rom_path)
+        if self.platform == "android":
+            return bool(self.package)
         return bool(self.exe or self.install_dir)
 
     @property
