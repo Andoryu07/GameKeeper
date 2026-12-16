@@ -209,6 +209,10 @@ Every trophy comes in with its icon, grade (platinum, gold, silver, bronze) and
 rarity. Unlock them by right-clicking, as with any game. If a page won't load,
 the reason is written to `data/logs/browser.log`.
 
+The import also offers the game's own artwork from the page (for Android games
+too): its image becomes the icon and the cover, and the page's background
+becomes the banner on the game's page. Artwork you set yourself is kept.
+
 ## Achievements
 
 ### Getting the achievement list

@@ -1259,8 +1259,15 @@ class MainWindow(QMainWindow):
         dlg = CustomAchievementsDialog(g, self)
         if dlg.exec():
             self._update_counts(g, dlg.achset)
+            art = []
+            if dlg.artwork:
+                from .exophase_import import apply_artwork
+                art = apply_artwork(g, dlg.artwork)
             self._refresh_game(g)
-            self.statusBar().showMessage(f"{g.name}: {dlg.achset.total} achievement(s) saved.", 6000)
+            if art:
+                self._artwork_changed(g)
+            self.statusBar().showMessage(f"{g.name}: {dlg.achset.total} achievement(s) saved"
+                                         + (f", new {', '.join(art)}" if art else "") + ".", 6000)
 
     def _check_ra_link(self, g: Game):
         """Unlocks went to another RetroAchievements game: offer to link this one to it."""

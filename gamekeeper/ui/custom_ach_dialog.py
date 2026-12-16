@@ -73,6 +73,7 @@ class CustomAchievementsDialog(QDialog):
         self.game = game
         self.achset = AchievementSet(game.id)
         self._icons: dict[str, str] = {}          # api name -> new icon file picked here
+        self.artwork: dict[str, str] = {}         # the game's artwork from an Exophase page, used on Save
         lay = QVBoxLayout(self)
         what = "trophies" if game.ps_kind else "achievements"
         hint = (f"Add this game's {what}: import them from Exophase, one by one, or paste a whole list. "
@@ -176,9 +177,10 @@ class CustomAchievementsDialog(QDialog):
     def _import(self):
         from .exophase_import import open_import
         trophies = bool(self.game.ps_kind)
-        entries = open_import(self.game.name, self, self.game.ps_kind or "android")
-        if not entries:
+        result = open_import(self.game.name, self, self.game.ps_kind or "android")
+        if not result or not result[0]:
             return
+        entries, art = result
         rows = {it.text(COL_NAME).strip().lower(): it for it in self._items()}
         added = updated = 0
         for e in entries:
@@ -208,6 +210,14 @@ class CustomAchievementsDialog(QDialog):
         QMessageBox.information(self, "Import from Exophase",
                                 f"Added {added} {what}" + (f", updated {updated}" if updated else "")
                                 + ". Click Save to keep them." + note)
+        if art:
+            kinds = (["icon", "cover"] if "icon" in art else []) + (["background"] if "background" in art else [])
+            kept = [k for k in kinds if {"background": "hero"}.get(k, k) in self.game.custom_art]
+            if QMessageBox.question(
+                    self, "Import from Exophase",
+                    f"Use the game's artwork from this page too ({', '.join(kinds)})?"
+                    + (f"\n\nYour own {', '.join(kept)} will be kept." if kept else "")) == QMessageBox.Yes:
+                self.artwork = art
 
     def _set_icon(self):
         chosen = self.tree.selectedItems()

@@ -82,7 +82,38 @@ READ_PAGE = r"""
               points: li.dataset.points || '', grade: WANT_GRADE ? gradeOf(li) : '',
               hidden: li.classList.contains('secret') || li.classList.contains('hidden-award')});
   });
-  return JSON.stringify({title: document.title, url: location.href, items: out});
+  // the game's own artwork: its image at the top of the page, and the biggest background picture
+  const abs = u => { try { return new URL(u, location.href).href; } catch (e) { return ''; } };
+  const isPic = u => u && !u.startsWith('data:') && !/\.svg(\?|$)/i.test(u);
+  let icon = '';
+  for (const sel of ['.col-game-information img', '.game-image img', 'img.game-image', 'img[src*="/games/"]',
+                     'img[data-src*="/games/"]']) {
+    const el = document.querySelector(sel);
+    const u = el && (el.getAttribute('data-src') || el.currentSrc || el.src);
+    if (isPic(u) && !el.closest('li.award')) { icon = abs(u); break; }
+  }
+  if (!icon) {
+    const og = document.querySelector('meta[property="og:image"]');
+    if (og && isPic(og.content)) icon = abs(og.content);
+  }
+  let background = '', best = 0;
+  document.querySelectorAll('body *').forEach(el => {
+    if (el.closest('li.award')) return;
+    const found = [];
+    const bi = getComputedStyle(el).backgroundImage || '';
+    for (const m of bi.matchAll(/url\(["']?([^"')]+)["']?\)/g)) found.push(m[1]);
+    for (const a of ['data-bg', 'data-background', 'data-background-image']) {
+      if (el.getAttribute(a)) found.push(el.getAttribute(a));
+    }
+    if (!found.length) return;
+    const r = el.getBoundingClientRect();
+    const area = r.width * r.height;
+    if (r.width < 300 || r.height < 120 || area <= best) return;
+    const u = found.find(isPic);
+    if (u) { best = area; background = abs(u); }
+  });
+  return JSON.stringify({title: document.title, url: location.href, items: out,
+                         art: {icon: icon, background: background}});
 })()
 """
 
@@ -137,6 +168,8 @@ class ExophaseImportDialog(QDialog):
         self.setWindowTitle(f"Import {self.what} from Exophase")
         self.resize(1200, 860)
         self.entries: list[dict] = []
+        self.art: dict[str, str] = {}             # "icon" / "background" -> saved file
+        self._art_urls: dict[str, str] = {}
         self._pending: dict[str, dict] = {}       # icon url -> entry waiting for its file
         lay = QVBoxLayout(self)
 
@@ -236,6 +269,9 @@ class ExophaseImportDialog(QDialog):
                 grade = POINTS_GRADE.get(str(i.get("points") or "").strip(), "")
             self.entries.append({"name": i["name"], "description": i.get("description", ""), "percent": pct,
                                  "ext_id": "", "icon_file": "", "icon_url": i.get("icon", ""), "grade": grade})
+        self.art = {}
+        self._art_urls = {k: v for k, v in (data.get("art") or {}).items() if str(v).startswith("http")}
+        _log(f"Exophase: artwork on the page: {self._art_urls or 'none'}")
         if self.trophies:
             graded = sum(1 for e in self.entries if e["grade"])
             _log(f"Exophase: {len(self.entries)} trophies, {graded} with a grade, on {self.view.url().toString()}")
@@ -255,6 +291,13 @@ class ExophaseImportDialog(QDialog):
                 e["icon_file"] = str(dest)
                 continue
             self._pending.setdefault(url, {"dest": dest, "entries": []})["entries"].append(e)
+        for kind, url in self._art_urls.items():
+            dest = ICON_CACHE / ("art_" + hashlib.md5(url.encode()).hexdigest()[:16] +
+                                 (Path(QUrl(url).path()).suffix or ".jpg"))
+            if dest.exists() and dest.stat().st_size:
+                self.art[kind] = str(dest)
+                continue
+            self._pending.setdefault(url, {"dest": dest, "entries": []}).setdefault("art", []).append(kind)
         if not self._pending:
             self._done()
             return
@@ -278,6 +321,8 @@ class ExophaseImportDialog(QDialog):
         if job and job["dest"].exists() and job["dest"].stat().st_size:
             for e in job["entries"]:
                 e["icon_file"] = str(job["dest"])
+            for kind in job.get("art", []):
+                self.art[kind] = str(job["dest"])
         left = len(self._pending)
         if left:
             self.status.setText(f"Saving icons... {left} left")
@@ -302,7 +347,31 @@ class ExophaseImportDialog(QDialog):
         super().done(result)
 
 
-def open_import(game_name: str, parent=None, platform: str = "android") -> list[dict] | None:
+def apply_artwork(game, art: dict[str, str]) -> list[str]:
+    """Use a page's artwork for a game: its image as icon and (on a blurred copy) cover, the
+    background as the banner. Artwork you set yourself is kept. Returns what was changed."""
+    from PySide6.QtCore import Qt as _Qt
+    from PySide6.QtGui import QImage
+
+    from ..retroach import compose_cover
+    changed = []
+    game.folder.mkdir(parents=True, exist_ok=True)
+    icon = QImage(art.get("icon", "")) if art.get("icon") else QImage()
+    if not icon.isNull():
+        if "icon" not in game.custom_art:
+            square = icon.scaled(256, 256, _Qt.KeepAspectRatio, _Qt.SmoothTransformation)
+            if square.save(str(game.icon_path), "JPG", 92):
+                changed.append("icon")
+        if "cover" not in game.custom_art and compose_cover(Path(art["icon"]), game.cover_path):
+            changed.append("cover")
+    bg = QImage(art.get("background", "")) if art.get("background") else QImage()
+    if not bg.isNull() and "hero" not in game.custom_art and bg.save(str(game.hero_path), "JPG", 92):
+        changed.append("background")
+    return changed
+
+
+def open_import(game_name: str, parent=None, platform: str = "android") -> tuple[list[dict], dict] | None:
+    """(the list's entries, the page's artwork files) after "Import this page", or None."""
     if not available():
         QMessageBox.information(parent, "Import from Exophase",
                                 "This needs Qt's web browser component. Install it with:\n\n"
@@ -310,4 +379,4 @@ def open_import(game_name: str, parent=None, platform: str = "android") -> list[
         return None
     dlg = ExophaseImportDialog(game_name, platform, parent)
     dlg.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
-    return dlg.entries if dlg.exec() else None
+    return (dlg.entries, dict(dlg.art)) if dlg.exec() else None
