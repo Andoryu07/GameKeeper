@@ -144,7 +144,7 @@ def _kind_combo(current: str = "") -> QComboBox:
         box.addItem(f"PlayStation: {k}", k)
     box.setCurrentIndex(max(0, box.findData(current)))
     box.setToolTip("A PlayStation game you play on PC (a port or through an emulator): shown with its own tag, "
-                   "and its trophy list comes from PSNProfiles instead of Steam.")
+                   "and its trophy list comes from Exophase instead of Steam.")
     return box
 
 
@@ -217,8 +217,8 @@ class AddGameDialog(QDialog):
         b3.addWidget(_hint("You can also leave this off and pull the data later from the game's page, "
                            "e.g. when you're about to start a new playthrough."))
         lay.addWidget(box3, 1)
-        self.ps_hint = _hint("PlayStation games get their trophy list from PSNProfiles: after adding, the trophy "
-                             "list opens, where <b>Import from PSNProfiles</b> brings in every trophy with its "
+        self.ps_hint = _hint("PlayStation games get their trophy list from Exophase: after adding, the trophy "
+                             "list opens, where <b>Import from Exophase</b> brings in every trophy with its "
                              "icon, grade and rarity.")
         lay.addWidget(self.ps_hint)
         self._steam_box = box3

@@ -200,19 +200,14 @@ such as *PlayStation: PS5* when adding or editing any PC game). They launch like
 any PC game, from their folder and `.exe`, and get a PS5 / PS4 / ... tag on their
 cover; searching for "ps5" or "playstation" finds them.
 
-Their trophies come from **PSNProfiles**. PSNProfiles blocks built-in browsers,
-so use your own browser for it:
-
-1. Open the game's trophy list on psnprofiles.com (`psnprofiles.com/trophies/...`).
-2. Save it with **Ctrl+S**, as **Webpage, Complete** (this saves the trophy icons too).
-3. In GameKeeper, the game's trophy list opens after adding it (or ⚙ → **Edit
-   achievement list...**): click **Import from PSNProfiles...**, then **Open
-   saved page...** and pick the saved file.
-
+Their trophies come from **Exophase**, the same way as Android achievements:
+after adding the game its trophy list opens (or ⚙ → **Edit achievement
+list...**). Click **Import from Exophase...**, open the game's trophy list in
+the browser window (its address ends in `/trophies/`; pick the right
+PlayStation version if there are several) and click **Import this page**.
 Every trophy comes in with its icon, grade (platinum, gold, silver, bronze) and
-rarity. Unlock them by right-clicking, as with any game. **Open saved page...**
-works for Exophase pages too. If a page won't open in the built-in browser, the
-reason is written to `data/logs/browser.log`.
+rarity. Unlock them by right-clicking, as with any game. If a page won't load,
+the reason is written to `data/logs/browser.log`.
 
 ## Achievements
 
@@ -436,7 +431,7 @@ gamekeeper/
   androidlaunch.py      starting the Android emulator, then the game
   android_ach.py        experimental: Android unlocks from the emulator's log
   custom_ach.py         your own achievement lists, reading pasted lists
-  ui/exophase_import.py importing a list from an Exophase or PSNProfiles page in a built-in browser
+  ui/exophase_import.py importing a list from an Exophase page in a built-in browser
   triggers/             loads per-game save-file rules from data/triggers/
   tracking.py           combines unlock sources for a game
   runner.py             launching games, playtime, watching for unlocks

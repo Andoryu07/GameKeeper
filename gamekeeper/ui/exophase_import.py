@@ -1,24 +1,21 @@
-"""Import an achievement list from a page you open in a small built-in browser.
+"""Import an achievement or trophy list from an Exophase page opened in a small built-in browser.
 
-Two sites are understood: Exophase (Android and other achievements) and
-PSNProfiles (PlayStation trophies). You find the game's page yourself, as in any
-browser; "Import this page" then reads what's shown on it (name, description, the
-% of the site's players who have it, the icon and, for trophies, the grade).
+Exophase lists Android achievements and PlayStation trophies (PS5, PS4, PS3,
+Vita...). You find the game's page yourself, as in any browser; "Import this page"
+then reads what's shown on it: name, description, the % of Exophase players who
+have it, the icon and, for trophies, the grade (platinum, gold, silver, bronze).
 Icons are saved through the same browser, like "Save image as".
 """
 from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import time
 from pathlib import Path
 from urllib.parse import quote_plus
 
 from PySide6.QtCore import QUrl, Qt
-from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
-)
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
 
 from ..storage import DATA_DIR
 from . import style
@@ -26,6 +23,9 @@ from . import style
 BROWSER_DIR = DATA_DIR / "browser"
 ICON_CACHE = DATA_DIR / "cache" / "exophase"
 LOG_FILE = DATA_DIR / "logs" / "browser.log"
+
+# Sony's trophy point values, used for the grade when a page shows points but no grade
+POINTS_GRADE = {"15": "bronze", "30": "silver", "90": "gold", "180": "platinum", "300": "platinum"}
 
 
 def _log(msg: str):
@@ -36,13 +36,33 @@ def _log(msg: str):
     except OSError:
         pass
 
-# Reads the achievements on an Exophase achievements page. Each one is an <li class="award">
-# with data-average (% of players); its icon <img> holds "<strong>Name</strong> <p>Description</p>"
-# in data-tippy-content. The text is parsed with DOMParser, so nothing in it is loaded or run.
+
+# Reads an Exophase achievements / trophies page. Each one is an <li class="award"> with
+# data-average (% of players) and data-points; its icon <img> holds "<strong>Name</strong>
+# <p>Description</p>" in data-tippy-content (parsed with DOMParser, so nothing in it is loaded
+# or run). For trophies, the grade is looked for in the row's classes, data attributes and its
+# images' alt / title / class / file names - never in the visible text, where a trophy's name
+# or description could say "gold".
 READ_PAGE = r"""
 (() => {
+  const WANT_GRADE = __WANT_GRADE__;
   const parser = new DOMParser();
   const text = el => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+  const GRADE = /(?:^|[^a-z])(platinum|gold|silver|bronze)(?:[^a-z]|$)/;
+  const gradeOf = li => {
+    const bits = [li.className];
+    for (const a of li.attributes) if (a.name.startsWith('data-')) bits.push(a.name + '=' + a.value);
+    li.querySelectorAll('*').forEach(el => {
+      bits.push(typeof el.className === 'string' ? el.className : '');
+      ['alt', 'title', 'src', 'data-src', 'data-type', 'data-grade'].forEach(n => bits.push(el.getAttribute(n) || ''));
+    });
+    for (const b of bits) {
+      if (b.includes('data-tippy-content')) continue;
+      const m = String(b).toLowerCase().match(GRADE);
+      if (m) return m[1];
+    }
+    return '';
+  };
   const out = [];
   document.querySelectorAll('li.award').forEach(li => {
     const img = li.querySelector('img.award-image') || li.querySelector('img');
@@ -59,61 +79,16 @@ READ_PAGE = r"""
     let icon = img ? (img.getAttribute('data-src') || img.currentSrc || img.src || '') : '';
     if (icon) { try { icon = new URL(icon, location.href).href; } catch (e) { icon = ''; } }
     out.push({name: name, description: desc, percent: li.dataset.average || null, icon: icon,
+              points: li.dataset.points || '', grade: WANT_GRADE ? gradeOf(li) : '',
               hidden: li.classList.contains('secret') || li.classList.contains('hidden-award')});
   });
   return JSON.stringify({title: document.title, url: location.href, items: out});
 })()
 """
 
-# PSNProfiles trophy list (psnprofiles.com/trophies/<id>-<name>): one table row per trophy, with
-# the name as a link to /trophy/..., the description after it, the trophy image, the grade as an
-# image titled Platinum/Gold/Silver/Bronze, and the rarity as "12.34%".
-READ_PSNP = r"""
-(() => {
-  const text = el => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
-  const out = [], seen = new Set();
-  document.querySelectorAll('tr').forEach(tr => {
-    const link = tr.querySelector('a.title') ||
-                 Array.from(tr.querySelectorAll('a[href*="/trophy/"]')).find(a => !a.querySelector('img') && text(a));
-    if (!link) return;
-    const name = text(link);
-    const key = (link.getAttribute('href') || '') + name;
-    if (!name || seen.has(key)) return;
-    seen.add(key);
-    const cell = link.closest('td') || tr;
-    let desc = text(cell).replace(name, '').trim();
-    const pctText = Array.from(tr.querySelectorAll('td, span')).map(text).find(t => /^\d{1,3}(\.\d+)?%$/.test(t))
-                    || ((text(tr).match(/\d{1,3}(?:\.\d+)?%/) || [])[0] || '');
-    if (pctText) desc = desc.replace(pctText, '').trim();
-    let grade = '';
-    tr.querySelectorAll('img, span').forEach(el => {
-      const t = ((el.getAttribute('title') || '') + ' ' + (el.getAttribute('alt') || '') + ' ' +
-                 (el.getAttribute('src') || '') + ' ' + (el.getAttribute('class') || '')).toLowerCase();
-      const m = t.match(/platinum|gold|silver|bronze/);
-      if (m && !grade) grade = m[0];
-    });
-    const img = Array.from(tr.querySelectorAll('img')).find(
-                  i => /trophies|trophy\//i.test(i.getAttribute('src') || i.getAttribute('data-src') || ''))
-                || tr.querySelector('td img');
-    let icon = img ? (img.getAttribute('data-src') || img.currentSrc || img.src || '') : '';
-    if (icon) { try { icon = new URL(icon, location.href).href; } catch (e) { icon = ''; } }
-    out.push({name: name, description: desc, percent: pctText ? pctText.replace('%', '') : null,
-              icon: icon, grade: grade, hidden: false});
-  });
-  return JSON.stringify({title: document.title, url: location.href, items: out});
-})()
-"""
 
-SITES = {
-    "exophase": {"name": "Exophase", "host": "exophase.com", "js": READ_PAGE, "what": "achievements",
-                 "page": "the game's achievements page (its address ends in /achievements/)",
-                 "home": "https://www.exophase.com/platform/android/",
-                 "search": "https://duckduckgo.com/?q={q}", "query": "exophase {name} {platform} achievements"},
-    "psnprofiles": {"name": "PSNProfiles", "host": "psnprofiles.com", "js": READ_PSNP, "what": "trophies",
-                    "page": "the game's trophy list (its address starts with psnprofiles.com/trophies/)",
-                    "home": "https://psnprofiles.com/",
-                    "search": "https://psnprofiles.com/search/games?q={q}", "query": "{name}"},
-}
+def page_script(trophies: bool) -> str:
+    return READ_PAGE.replace("__WANT_GRADE__", "true" if trophies else "false")
 
 
 _PROFILE = None
@@ -132,14 +107,6 @@ def _profile():
     return _PROFILE
 
 
-def _saved_hint(site: dict) -> QLabel:
-    lbl = QLabel(f"Won't open here? Open {site['page']} in your own browser, save it with <b>Ctrl+S</b> as "
-                 "<b>Webpage, Complete</b>, then click <b>Open saved page</b> (icons come along too).")
-    lbl.setWordWrap(True)
-    lbl.setStyleSheet(f"color: {style.MUTED}; font-size: 11px;")
-    return lbl
-
-
 def available() -> bool:
     import importlib.util
     try:
@@ -148,44 +115,50 @@ def available() -> bool:
         return False
 
 
-class ExophaseImportDialog(QDialog):
-    """``entries`` after accept: [{name, description, percent, ext_id, icon_file}]."""
+def _is_playstation(platform: str) -> bool:
+    return platform.upper().startswith("PS")
 
-    def __init__(self, game_name: str = "", platform: str = "android", parent=None, site: str = "exophase"):
+
+class ExophaseImportDialog(QDialog):
+    """``entries`` after accept: [{name, description, percent, ext_id, icon_file, grade}].
+
+    ``platform`` is "android", or a PlayStation kind such as "PS5" for trophies.
+    """
+
+    def __init__(self, game_name: str = "", platform: str = "android", parent=None):
         super().__init__(parent)
-        self.site = SITES[site]
         from PySide6.QtWebEngineCore import QWebEnginePage
         from PySide6.QtWebEngineWidgets import QWebEngineView
 
-        self.setWindowTitle(f"Import {self.site['what']} from {self.site['name']}")
+        self.trophies = _is_playstation(platform)
+        self.what = "trophies" if self.trophies else "achievements"
+        self.page_hint = ("the game's trophy list (its address ends in /trophies/)" if self.trophies else
+                          "the game's achievements page (its address ends in /achievements/)")
+        self.setWindowTitle(f"Import {self.what} from Exophase")
         self.resize(1200, 860)
         self.entries: list[dict] = []
         self._pending: dict[str, dict] = {}       # icon url -> entry waiting for its file
         lay = QVBoxLayout(self)
 
         bar = QHBoxLayout()
-        back = QPushButton("←")
+        back = QPushButton("\u2190")
         back.setFixedWidth(40)
         self.address = QLineEdit()
         self.address.returnPressed.connect(self._go)
         self.import_btn = QPushButton("Import this page")
         self.import_btn.setObjectName("Primary")
         self.import_btn.clicked.connect(self._read)
-        saved = QPushButton("Open saved page...")
-        saved.setToolTip("Read a page you saved in your own browser (Ctrl+S, \"Webpage, Complete\")")
-        saved.clicked.connect(self._open_saved)
         bar.addWidget(back)
         bar.addWidget(self.address, 1)
         bar.addWidget(self.import_btn)
-        bar.addWidget(saved)
         lay.addLayout(bar)
-        self.status = QLabel(f"Find the game on {self.site['name']} and open {self.site['page']}, then click "
-                             "<b>Import this page</b>.")
+        self.status = QLabel(f"Find the game on Exophase and open {self.page_hint}, then click "
+                             "<b>Import this page</b>."
+                             + (f" Pick the {platform.upper()} version if the game is on several "
+                                "PlayStations." if self.trophies else ""))
         self.status.setStyleSheet(f"color: {style.MUTED};")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
-        lay.addWidget(_saved_hint(self.site))
-        self._local = False
 
         self.profile = _profile()
         self.profile.downloadRequested.connect(self._download)
@@ -204,38 +177,28 @@ class ExophaseImportDialog(QDialog):
         back.clicked.connect(self.view.back)
         lay.addWidget(self.view, 1)
 
-        query = self.site["query"].format(name=game_name, platform=platform).strip()
-        self.view.setUrl(QUrl(self.site["search"].format(q=quote_plus(query))) if game_name
-                         else QUrl(self.site["home"]))
+        if game_name:
+            words = f"{platform} trophies" if self.trophies else "android achievements"
+            self.view.setUrl(QUrl("https://duckduckgo.com/?q=" + quote_plus(f"exophase {game_name} {words}")))
+        else:
+            self.view.setUrl(QUrl("https://www.exophase.com/platform/" +
+                                  ("psn/" if self.trophies else "android/")))
 
     def _crashed(self, status, code):
-        _log(f"{self.site['name']}: the page stopped (status {int(status) if hasattr(status, '__int__') else status}, "
-             f"code {code}) at {self.view.url().toString()}")
+        _log(f"Exophase: the page stopped (status {status}, code {code}) at {self.view.url().toString()}")
         self.status.setText(f"<span style='color:{style.GOLD}'>The page stopped working in this window.</span> "
-                            "Press Enter in the address bar to try again, or use <b>Open saved page</b>.")
+                            "Press Enter in the address bar to try again.")
 
     def _close_requested(self):
-        _log(f"{self.site['name']}: the page asked to close itself at {self.view.url().toString()}")
-        self.status.setText(f"<span style='color:{style.GOLD}'>{self.site['name']} closed the page in this window"
-                            "</span> (it may not allow built-in browsers). Use <b>Open saved page</b> instead.")
+        _log(f"Exophase: the page asked to close itself at {self.view.url().toString()}")
+        self.status.setText(f"<span style='color:{style.GOLD}'>The site closed the page in this window.</span> "
+                            "Press Enter in the address bar to try again.")
 
     def _loaded(self, ok: bool):
-        url = self.view.url().toString()
-        _log(f"{self.site['name']}: {'loaded' if ok else 'failed to load'} {url}")
-        if self._local and ok:
-            self._read()
-        elif not ok and not self._local:
-            self.status.setText(f"<span style='color:{style.GOLD}'>The page didn't load.</span> If "
-                                f"{self.site['name']} won't open here, use <b>Open saved page</b>.")
-
-    def _open_saved(self):
-        path, _ = QFileDialog.getOpenFileName(self, f"Open a saved {self.site['name']} page", str(Path.home()),
-                                              "Web pages (*.html *.htm *.mhtml);;All files (*)")
-        if not path:
-            return
-        self._local = True
-        self.status.setText("Reading the saved page...")
-        self.view.setUrl(QUrl.fromLocalFile(path))
+        _log(f"Exophase: {'loaded' if ok else 'failed to load'} {self.view.url().toString()}")
+        if not ok:
+            self.status.setText(f"<span style='color:{style.GOLD}'>The page didn't load.</span> "
+                                "Check your connection and press Enter in the address bar to try again.")
 
     def _go(self):
         text = self.address.text().strip()
@@ -244,12 +207,12 @@ class ExophaseImportDialog(QDialog):
 
     # ------------------------------------------------------------------ #
     def _read(self):
-        if not self.view.url().isLocalFile() and self.site["host"] not in self.view.url().host():
-            self.status.setText(f"Open {self.site['page']} on {self.site['host']} first.")
+        if "exophase.com" not in self.view.url().host():
+            self.status.setText(f"Open {self.page_hint} on exophase.com first.")
             return
         self.import_btn.setEnabled(False)
         self.status.setText("Reading the page...")
-        self.view.page().runJavaScript(self.site["js"], 0, self._got_page)
+        self.view.page().runJavaScript(page_script(self.trophies), 0, self._got_page)
 
     def _got_page(self, result):
         self.import_btn.setEnabled(True)
@@ -259,8 +222,8 @@ class ExophaseImportDialog(QDialog):
             data = {}
         items = [i for i in data.get("items", []) if i.get("name")]
         if not items:
-            self.status.setText(f"No {self.site['what']} found on this page. Open {self.site['page']}.")
-            _log(f"{self.site['name']}: nothing found on {self.view.url().toString()}")
+            self.status.setText(f"No {self.what} found on this page. Open {self.page_hint}.")
+            _log(f"Exophase: nothing found on {self.view.url().toString()}")
             return
         self.entries = []
         for i in items:
@@ -268,9 +231,14 @@ class ExophaseImportDialog(QDialog):
                 pct = float(i["percent"]) if i.get("percent") not in (None, "") else None
             except ValueError:
                 pct = None
+            grade = (i.get("grade") or "").lower()
+            if self.trophies and not grade:
+                grade = POINTS_GRADE.get(str(i.get("points") or "").strip(), "")
             self.entries.append({"name": i["name"], "description": i.get("description", ""), "percent": pct,
-                                 "ext_id": "", "icon_file": "", "icon_url": i.get("icon", ""),
-                                 "grade": (i.get("grade") or "").lower()})
+                                 "ext_id": "", "icon_file": "", "icon_url": i.get("icon", ""), "grade": grade})
+        if self.trophies:
+            graded = sum(1 for e in self.entries if e["grade"])
+            _log(f"Exophase: {len(self.entries)} trophies, {graded} with a grade, on {self.view.url().toString()}")
         self._save_icons()
 
     def _save_icons(self):
@@ -279,16 +247,6 @@ class ExophaseImportDialog(QDialog):
         self._pending = {}
         for e in self.entries:
             url = e["icon_url"]
-            if url.startswith("file:"):          # a page saved with its images: copy them
-                src = Path(QUrl(url).toLocalFile())
-                if src.is_file():
-                    dest = ICON_CACHE / (hashlib.md5(url.encode()).hexdigest()[:16] + (src.suffix or ".png"))
-                    try:
-                        shutil.copyfile(src, dest)
-                        e["icon_file"] = str(dest)
-                    except OSError:
-                        pass
-                continue
             if not url.startswith("http"):
                 continue
             name = hashlib.md5(url.encode()).hexdigest()[:16] + (Path(QUrl(url).path()).suffix or ".png")
@@ -300,7 +258,7 @@ class ExophaseImportDialog(QDialog):
         if not self._pending:
             self._done()
             return
-        self.status.setText(f"Found {len(self.entries)} {self.site['what']}. Saving icons...")
+        self.status.setText(f"Found {len(self.entries)} {self.what}. Saving icons...")
         for url, job in self._pending.items():
             self.view.page().download(QUrl(url), job["dest"].name)
 
@@ -328,11 +286,10 @@ class ExophaseImportDialog(QDialog):
 
     def _done(self):
         icons = sum(1 for e in self.entries if e["icon_file"])
-        what = self.site["what"]
-        self.status.setText(f"{len(self.entries)} {what}, {icons} icons.")
+        self.status.setText(f"{len(self.entries)} {self.what}, {icons} icons.")
         if icons < len(self.entries) and QMessageBox.question(
-                self, f"Import {what}",
-                f"Got {len(self.entries)} {what}, but only {icons} icons. Import anyway?") != QMessageBox.Yes:
+                self, f"Import {self.what}",
+                f"Got {len(self.entries)} {self.what}, but only {icons} icons. Import anyway?") != QMessageBox.Yes:
             return
         self.accept()
 
@@ -345,12 +302,12 @@ class ExophaseImportDialog(QDialog):
         super().done(result)
 
 
-def open_import(game_name: str, parent=None, site: str = "exophase") -> list[dict] | None:
+def open_import(game_name: str, parent=None, platform: str = "android") -> list[dict] | None:
     if not available():
-        QMessageBox.information(parent, f"Import from {SITES[site]['name']}",
+        QMessageBox.information(parent, "Import from Exophase",
                                 "This needs Qt's web browser component. Install it with:\n\n"
                                 "py -m pip install PySide6-Addons\n\nthen restart GameKeeper.")
         return None
-    dlg = ExophaseImportDialog(game_name, parent=parent, site=site)
+    dlg = ExophaseImportDialog(game_name, platform, parent)
     dlg.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
     return dlg.entries if dlg.exec() else None

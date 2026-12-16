@@ -74,10 +74,13 @@ class CustomAchievementsDialog(QDialog):
         self.achset = AchievementSet(game.id)
         self._icons: dict[str, str] = {}          # api name -> new icon file picked here
         lay = QVBoxLayout(self)
-        lay.addWidget(_hint("Add this game's achievements: one by one, or paste a whole list. Double-click a cell "
-                            "to edit it. Rarity (% of players) is optional and gives rarer achievements more "
-                            "points. The Play Games id is optional too: it helps automatic unlocks recognise "
-                            "the achievement (they're shown in data/logs/android_achievements.log)."))
+        what = "trophies" if game.ps_kind else "achievements"
+        hint = (f"Add this game's {what}: import them from Exophase, one by one, or paste a whole list. "
+                "Double-click a cell to edit it. Rarity (% of players) is optional and gives rarer ones more points.")
+        if game.platform == "android":
+            hint += (" The Play Games id is optional too: it helps automatic unlocks recognise the achievement "
+                     "(they're shown in data/logs/android_achievements.log).")
+        lay.addWidget(_hint(hint))
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["", "Name", "Description", "Rarity %", "Trophy", "Play Games id"])
         self.tree.setRootIsDecorated(False)
@@ -101,16 +104,11 @@ class CustomAchievementsDialog(QDialog):
             self.tree.setColumnHidden(COL_ID, True)
 
         row = QHBoxLayout()
-        sites = [("Import from PSNProfiles...", lambda: self._import("psnprofiles")),
-                 ("Import from Exophase...", lambda: self._import("exophase"))]
-        if not game.ps_kind:
-            sites.reverse()
-        primary = sites[0][0]
-        for text, fn in (("+ Add", self._new), *sites,
+        for text, fn in (("+ Add", self._new), ("Import from Exophase...", self._import),
                          ("Paste list...", self._paste), ("Set icon...", self._set_icon), ("Remove", self._remove)):
             b = QPushButton(text)
             b.clicked.connect(fn)
-            if text == primary:
+            if text == "Import from Exophase...":
                 b.setObjectName("Primary")
             if text == "Remove":
                 b.setObjectName("Danger")
@@ -175,9 +173,10 @@ class CustomAchievementsDialog(QDialog):
             QMessageBox.information(self, "Paste achievement list",
                                     f"Added {added}. {skipped} were already in the list and were skipped.")
 
-    def _import(self, site: str):
-        from .exophase_import import SITES, open_import
-        entries = open_import(self.game.name, self, site)
+    def _import(self):
+        from .exophase_import import open_import
+        trophies = bool(self.game.ps_kind)
+        entries = open_import(self.game.name, self, self.game.ps_kind or "android")
         if not entries:
             return
         rows = {it.text(COL_NAME).strip().lower(): it for it in self._items()}
@@ -202,9 +201,13 @@ class CustomAchievementsDialog(QDialog):
                 self._icons[it.data(COL_NAME, Qt.UserRole)] = e["icon_file"]
                 it.setIcon(COL_ICON, QIcon(QPixmap(e["icon_file"])))
         self._count()
-        QMessageBox.information(self, f"Import from {SITES[site]['name']}",
-                                f"Added {added} {SITES[site]['what']}" + (f", updated {updated}" if updated else "")
-                                + ". Click Save to keep them.")
+        what = "trophies" if trophies else "achievements"
+        graded = sum(1 for e in entries if e.get("grade"))
+        note = (f"\n\nExophase showed no grade (platinum, gold...) for {len(entries) - graded} of them: set it "
+                "in the Trophy column if you'd like." if trophies and graded < len(entries) else "")
+        QMessageBox.information(self, "Import from Exophase",
+                                f"Added {added} {what}" + (f", updated {updated}" if updated else "")
+                                + ". Click Save to keep them." + note)
 
     def _set_icon(self):
         chosen = self.tree.selectedItems()

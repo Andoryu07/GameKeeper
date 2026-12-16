@@ -939,7 +939,7 @@ class GamePage(QWidget):
                 self._notice("No achievement data yet. Pull it from RetroAchievements when you're ready.",
                              "Pull from RetroAchievements", "fetch")
             elif g.ps_kind:
-                self._notice(f"Add this {g.ps_kind} game's trophies: import the list from PSNProfiles, with "
+                self._notice(f"Add this {g.ps_kind} game's trophies: import the list from Exophase, with "
                              "icons, grades and rarity.", "Add trophies", "own")
             elif not g.appid:
                 self._notice("This game isn't linked to Steam, so it has no achievement list. "
