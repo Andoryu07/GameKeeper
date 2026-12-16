@@ -350,7 +350,6 @@ class ExophaseImportDialog(QDialog):
 def apply_artwork(game, art: dict[str, str]) -> list[str]:
     """Use a page's artwork for a game: its image as icon and (on a blurred copy) cover, the
     background as the banner. Artwork you set yourself is kept. Returns what was changed."""
-    from PySide6.QtCore import Qt as _Qt
     from PySide6.QtGui import QImage
 
     from ..retroach import compose_cover
@@ -358,10 +357,9 @@ def apply_artwork(game, art: dict[str, str]) -> list[str]:
     game.folder.mkdir(parents=True, exist_ok=True)
     icon = QImage(art.get("icon", "")) if art.get("icon") else QImage()
     if not icon.isNull():
-        if "icon" not in game.custom_art:
-            square = icon.scaled(256, 256, _Qt.KeepAspectRatio, _Qt.SmoothTransformation)
-            if square.save(str(game.icon_path), "JPG", 92):
-                changed.append("icon")
+        # square, like the cover: the whole picture fitted onto a blurred copy of itself
+        if "icon" not in game.custom_art and compose_cover(Path(art["icon"]), game.icon_path, 256, 256):
+            changed.append("icon")
         if "cover" not in game.custom_art and compose_cover(Path(art["icon"]), game.cover_path):
             changed.append("cover")
     bg = QImage(art.get("background", "")) if art.get("background") else QImage()

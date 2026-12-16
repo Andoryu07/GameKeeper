@@ -52,6 +52,8 @@ def icon_pixmap(game: Game, size: int = 24) -> QPixmap:
         cover = cover_pixmap(game, size * 2, size * 3)
         pm = cover.copy(0, 0, size * 2, size * 2)
     pm = pm.scaled(size, size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    if pm.width() != size or pm.height() != size:      # not square: keep the middle
+        pm = pm.copy((pm.width() - size) // 2, (pm.height() - size) // 2, size, size)
     _cache[key] = pm
     return pm
 
