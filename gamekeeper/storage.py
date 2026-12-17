@@ -237,6 +237,8 @@ class Game:
     ra_game_id: int | None = None   # RetroAchievements game id
     ps_kind: str = ""              # a PlayStation game played on PC (port or emulator): "PS5", "PS4", "PS3"...
     exophase_url: str = ""         # the Exophase page its own achievement list was imported from
+    trophy_set: str = ""           # PS emulators: the game's trophy set (NPWRxxxxx_00), once known
+    trophy_dir: str = ""           # PS emulators: the emulator's folder, when it can't be worked out
     save_path: str = ""             # the game's save file, for games whose rules need it
     keep_save_copies: bool = False  # snapshot the save each time it changes (for working out rules)
     notes: str = ""

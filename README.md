@@ -213,6 +213,25 @@ The import also offers the game's own artwork from the page (for Android games
 too): its image becomes the icon and the cover, and the page's background
 becomes the banner on the game's page. Artwork you set yourself is kept.
 
+### Trophies from RPCS3 and shadPS4
+
+PlayStation games played through **RPCS3** (PS3) or **shadPS4** (PS4) unlock their
+trophies in GameKeeper by themselves. This works when GameKeeper starts the game
+through the emulator: as a PlayStation game whose `.exe` is `rpcs3.exe` /
+`shadPS4.exe` (with the game in its launch options), or as a retro PS3 game with
+the RPCS3 emulator profile.
+
+- In the trophy list (⚙ → **Edit achievement list...**), **Import from
+  emulator...** reads the game's trophies straight from the emulator's files:
+  names, descriptions, grades and icons, plus the trophies you've already earned.
+  Start the game in the emulator once first, so it creates its trophy files.
+- Lists imported from Exophase work too: trophies are matched by name.
+- GameKeeper finds the game's trophy files by its title, or by the files that
+  change while you play, and remembers them. If the emulator isn't the game's
+  `.exe`, **Import from emulator...** asks for its folder.
+- New trophies pop up while you play; ones earned before are added quietly with
+  their own dates.
+
 **Faster importing** (Android and PlayStation games):
 
 - A game's Exophase page is read by itself as soon as it opens in the import
@@ -452,6 +471,7 @@ gamekeeper/
   android.py            Android game info from Google Play
   androidlaunch.py      starting the Android emulator, then the game
   android_ach.py        experimental: Android unlocks from the emulator's log
+  ps_trophies.py        trophies earned in RPCS3 and shadPS4
   custom_ach.py         your own achievement lists, reading pasted lists
   ui/exophase_import.py importing a list from an Exophase page in a built-in browser
   ui/exophase_batch.py  picking several games to import from Exophase

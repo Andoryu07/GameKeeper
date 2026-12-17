@@ -4,8 +4,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import retroach, triggers
-from .storage import Game, Settings
+from . import ps_trophies, retroach, triggers
+from .storage import AchievementSet, Game, Settings
 
 
 def describe(game: Game) -> list[str]:
@@ -18,6 +18,9 @@ def describe(game: Game) -> list[str]:
         out.append(f"{rules.name} save files")
     if game.platform == "android" and game.emulator:
         out.append("the Android log while playing, experimental: needs ADB on in the emulator")
+    ps = ps_trophies.describe(game)
+    if ps:
+        out.append(ps)
     return out
 
 
@@ -41,6 +44,9 @@ def read_unlocks(game: Game, force: bool = False) -> dict[str, int]:
         found.update(rules.read())
     if game.platform == "retro" and game.ra_game_id:
         for k, v in retroach.unlocks(game, _ra_settings(), force=force).items():
+            found.setdefault(k, v)
+    if game.platform != "android" and AchievementSet(game.id).items:
+        for k, v in ps_trophies.unlocks(game).items():      # RPCS3 / shadPS4
             found.setdefault(k, v)
     return found
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import psutil
 from PySide6.QtCore import QThread, Signal
 
-from . import androidlaunch, retroach, scanner, tracking
+from . import androidlaunch, ps_trophies, retroach, scanner, tracking
 from .snapshots import Snapshotter
 from .storage import AchievementSet, Game
 from .platforms import Emulators, launch_command
@@ -35,6 +35,7 @@ class GameSession(QThread):
 
     checkpoint = Signal(str, int)          # game id, seconds since last checkpoint
     unlocked = Signal(str, str, int)       # game id, achievement api name, unlock time
+    old_unlock = Signal(str, str, int)     # the same, for an unlock found late (no popup)
     ended = Signal(str, int)               # game id, seconds since last checkpoint
     failed = Signal(str, str)              # game id, error message
     needs_admin = Signal(str)              # game id: exe requires administrator rights
@@ -98,6 +99,9 @@ class GameSession(QThread):
             from .android_ach import LogcatWatcher
             watcher = LogcatWatcher(Emulators().get(g.emulator), g)
             watcher.start()
+        # PlayStation emulators: if the game isn't linked to its trophy set yet, the set that
+        # changes while it's played is the one
+        ps_learn = g.platform != "android" and not g.trophy_set and ps_trophies.emulator_dir(g) is not None
         known = set(tracking.read_unlocks(g, force=True))   # unlocks that existed before launch
         snaps = Snapshotter(g)
         snaps.check()
@@ -108,6 +112,8 @@ class GameSession(QThread):
                 now = time.time()
 
                 snaps.check()
+                if ps_learn and int(now - self.started_at) % 6 < POLL_SECONDS:
+                    ps_learn = not self._learn_trophy_set(g, known)
                 for name, when in tracking.read_unlocks(g).items():
                     if name not in known:
                         known.add(name)
@@ -127,6 +133,8 @@ class GameSession(QThread):
             # one last check, games often save right before exiting
             time.sleep(1)
             snaps.check()
+            if ps_learn:
+                self._learn_trophy_set(g, known)
             for name in tracking.read_unlocks(g, force=True):
                 if name not in known:
                     self.unlocked.emit(g.id, name, int(time.time()))
@@ -135,6 +143,19 @@ class GameSession(QThread):
                 watcher.stop()
             proc.close()
         self.ended.emit(g.id, int(time.time() - last_cp))
+
+    def _learn_trophy_set(self, g: Game, known: set) -> bool:
+        """Link the game to the emulator trophy set that changed while it ran. Trophies in it that
+        were earned before this session are recorded quietly (no popup), with their own date."""
+        ts = ps_trophies.changed_since(g, self.started_at)
+        if ts is None:
+            return False
+        g.trophy_set = ts.id
+        for name, when in tracking.read_unlocks(g).items():
+            if name not in known and when and when < self.started_at:
+                known.add(name)
+                self.old_unlock.emit(g.id, name, when)
+        return True
 
     def _game_alive(self, proc, folders: set[Path], exe_names: set[str], elapsed: float) -> bool:
         if proc.alive():

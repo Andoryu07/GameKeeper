@@ -1201,6 +1201,8 @@ class MainWindow(QMainWindow):
         s = GameSession(g, self)
         s.checkpoint.connect(self._on_checkpoint)
         s.unlocked.connect(self._on_unlock)
+        s.old_unlock.connect(lambda gid, name, when: self._apply_unlocks(self.library.get(gid), {name: when})
+                             if self.library.get(gid) else None)
         s.ended.connect(self._on_ended)
         s.failed.connect(self._on_failed)
         s.status.connect(lambda _gid, msg: self.statusBar().showMessage(msg, 15000))
@@ -1263,7 +1265,9 @@ class MainWindow(QMainWindow):
         dlg = CustomAchievementsDialog(g, self)
         if dlg.exec():
             g.exophase_url = dlg.page_url or g.exophase_url
+            g.trophy_set, g.trophy_dir = dlg.trophy_set, dlg.trophy_dir
             self._update_counts(g, dlg.achset)
+            self._sync_unlocks(g, refresh=False)       # e.g. trophies already earned in RPCS3 / shadPS4
             art = []
             if dlg.artwork:
                 from .exophase_import import apply_artwork

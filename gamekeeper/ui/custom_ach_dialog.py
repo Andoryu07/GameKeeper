@@ -76,6 +76,7 @@ class CustomAchievementsDialog(QDialog):
         self._icons: dict[str, str] = {}          # api name -> new icon file picked here
         self.artwork: dict[str, str] = {}         # the game's artwork from an Exophase page, used on Save
         self.page_url = game.exophase_url         # the Exophase page the list comes from
+        self.trophy_set, self.trophy_dir = game.trophy_set, game.trophy_dir     # PS emulators
         lay = QVBoxLayout(self)
         what = "trophies" if game.ps_kind else "achievements"
         hint = (f"Add this game's {what}: import them from Exophase, one by one, or paste a whole list. "
@@ -115,9 +116,16 @@ class CustomAchievementsDialog(QDialog):
         lay.addLayout(link_row)
 
         row = QHBoxLayout()
+        from .. import ps_trophies
+        emu_button = (game.ps_kind in ("PS3", "PS4") or (game.platform == "retro" and game.system == "ps3")
+                      or ps_trophies.emulator_dir(game) is not None)
         for text, fn in (("+ Add", self._new), ("Import from Exophase...", self._import),
+                         *((("Import from emulator...", self._import_emulator),) if emu_button else ()),
                          ("Paste list...", self._paste), ("Set icon...", self._set_icon), ("Remove", self._remove)):
             b = QPushButton(text)
+            if text == "Import from emulator...":
+                b.setToolTip("Read the trophy list from RPCS3 (PS3) or shadPS4 (PS4): names, descriptions, "
+                             "grades and icons. Trophies you earn there then unlock here by themselves.")
             b.clicked.connect(fn)
             if text == "Import from Exophase...":
                 b.setObjectName("Primary")
@@ -197,6 +205,18 @@ class CustomAchievementsDialog(QDialog):
         entries, art = result.entries, result.art
         self.page_url = result.page_url or self.page_url
         self.link.setText(self.page_url)
+        added, updated = self._merge(entries)
+        what = "trophies" if trophies else "achievements"
+        graded = sum(1 for e in entries if e.get("grade"))
+        note = (f"\n\nExophase showed no grade (platinum, gold...) for {len(entries) - graded} of them: set it "
+                "in the Trophy column if you'd like." if trophies and graded < len(entries) else "")
+        QMessageBox.information(self, "Import from Exophase",
+                                f"Added {added} {what}" + (f", updated {updated}" if updated else "")
+                                + ". Click Save to keep them." + note)
+        self._offer_art(art)
+
+    def _merge(self, entries: list[dict]) -> tuple[int, int]:
+        """Add imported entries to the list: same name = update that row, else a new row."""
         rows = {it.text(COL_NAME).strip().lower(): it for it in self._items()}
         added = updated = 0
         for e in entries:
@@ -218,14 +238,57 @@ class CustomAchievementsDialog(QDialog):
             if e.get("icon_file"):
                 self._icons[it.data(COL_NAME, Qt.UserRole)] = e["icon_file"]
                 it.setIcon(COL_ICON, QIcon(QPixmap(e["icon_file"])))
+            if e.get("ext_id"):
+                it.setText(COL_ID, e["ext_id"])
         self._count()
-        what = "trophies" if trophies else "achievements"
-        graded = sum(1 for e in entries if e.get("grade"))
-        note = (f"\n\nExophase showed no grade (platinum, gold...) for {len(entries) - graded} of them: set it "
-                "in the Trophy column if you'd like." if trophies and graded < len(entries) else "")
-        QMessageBox.information(self, "Import from Exophase",
-                                f"Added {added} {what}" + (f", updated {updated}" if updated else "")
-                                + ". Click Save to keep them." + note)
+        return added, updated
+
+    def _import_emulator(self):
+        """The trophy list straight from RPCS3's / shadPS4's files."""
+        from PySide6.QtWidgets import QInputDialog
+        from .. import ps_trophies
+        where = ps_trophies.emulator_dir(self.game)
+        if where is None:
+            folder = QFileDialog.getExistingDirectory(self, "Choose your RPCS3 or shadPS4 folder (where its .exe is)")
+            if not folder:
+                return
+            self.game.trophy_dir = folder           # only to look; kept on Save
+            where = ps_trophies.emulator_dir(self.game)
+            self.game.trophy_dir = self.trophy_dir
+            if where is None:
+                QMessageBox.warning(self, "Import from emulator", "That folder doesn't look like RPCS3 or shadPS4 "
+                                    "(no dev_hdd0 or user folder in it).")
+                return
+            self.trophy_dir = folder
+        kind, folder = where
+        name = {"rpcs3": "RPCS3", "shadps4": "shadPS4"}[kind]
+        sets = ps_trophies.trophy_sets(kind, folder, fresh=True)
+        if not sets:
+            QMessageBox.information(self, "Import from emulator", f"{name} has no trophy files yet. Start the game "
+                                    f"once in {name}: it creates them the first time the game runs.")
+            return
+        guess = ps_trophies.find_set(self.game, sets)
+        labels = [f"{s.title or '(no title)'}  -  {s.id}" for s in sets]
+        pick, ok = QInputDialog.getItem(self, f"Import from {name}", f"Which game's trophies? ({len(sets)} in {name})",
+                                        labels, sets.index(guess) if guess in sets else 0, False)
+        if not ok:
+            return
+        ts = sets[labels.index(pick)]
+        entries = ps_trophies.entries(ts)
+        if not entries:
+            QMessageBox.warning(self, f"Import from {name}", "No trophies could be read from that game's files.")
+            return
+        self.trophy_set = ts.id
+        added, updated = self._merge(entries)
+        self.tree.setColumnHidden(COL_GRADE, False)
+        earned = sum(1 for t in ts.trophies if t.unlocked)
+        QMessageBox.information(self, f"Import from {name}",
+                                f"Added {added} trophies" + (f", updated {updated}" if updated else "")
+                                + ". Click Save to keep them." + (f"\n\nThe {earned} you've earned in {name} are "
+                                f"unlocked here once you save." if earned else "")
+                                + f"\n\nFrom now on, trophies you earn in {name} unlock here by themselves.")
+
+    def _offer_art(self, art: dict):
         if art:
             kinds = (["icon", "cover"] if "icon" in art else []) + (["background"] if "background" in art else [])
             kept = [k for k in kinds if {"background": "hero"}.get(k, k) in self.game.custom_art]
