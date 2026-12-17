@@ -527,11 +527,20 @@ class SettingsDialog(QDialog):
         self.secs.setRange(2, 30)
         self.secs.setValue(settings.toast_seconds)
         self.secs.setSuffix(" s")
+        from ..sounds import STYLES
+        self.sound_style = QComboBox()
+        for key, label in STYLES.items():
+            self.sound_style.addItem(label, key)
+        self.sound_style.setCurrentIndex(max(0, self.sound_style.findData(settings.toast_sound_style)))
+        self.sound.toggled.connect(self.sound_style.setEnabled)
+        self.sound_style.setEnabled(settings.toast_sound)
         f2.addRow("", self.sound)
+        f2.addRow("Sound", self.sound_style)
         f2.addRow("Popup duration", self.secs)
         if test_popup:
             test = QPushButton("Show a test popup")
-            test.clicked.connect(lambda: test_popup(self.sound.isChecked(), self.secs.value()))
+            test.clicked.connect(lambda: test_popup(self.sound.isChecked(), self.secs.value(),
+                                                    self.sound_style.currentData()))
             f2.addRow("", test)
         lay.addWidget(box2)
 
@@ -655,6 +664,7 @@ class SettingsDialog(QDialog):
         s.language = self.lang.text().strip() or "english"
         s.toast_sound = self.sound.isChecked()
         s.toast_seconds = self.secs.value()
+        s.toast_sound_style = self.sound_style.currentData()
         s.backup_dir = self.backup_dir.text().strip()
         s.close_to_tray = self.tray.isChecked()
         s.ggdeals_api_key = self.gg_key.text().strip()

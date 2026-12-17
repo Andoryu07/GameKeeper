@@ -85,6 +85,7 @@ class Settings:
     language: str = "english"
     toast_sound: bool = True
     toast_seconds: int = 6
+    toast_sound_style: str = "trophy"   # see sounds.STYLES
     close_to_tray: bool = True      # closing the window keeps GameKeeper running in the tray
     collapsed_groups: list[str] = field(default_factory=list)   # sidebar groups folded shut
     tray_hint_shown: bool = False

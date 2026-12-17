@@ -409,8 +409,12 @@ right-click it to launch a recent game or quit. Turn this off under
 **Settings → Window**. Starting GameKeeper again while it's in the tray just
 brings the window back.
 
-Achievement popups rise from the bottom-right corner of the screen, up to three
-at a time stacked upwards; any more wait their turn. Click a popup to dismiss it.
+Achievement popups rise into the bottom-right corner of the screen, just above
+the taskbar, like Steam's: up to three at a time, stacked right on top of each
+other; any more wait their turn. Click a popup to dismiss it. The unlock sound
+can be chosen under **Settings → Achievement popups**: *Trophy* (a soft bell,
+the default), *Retro* (an 8-bit ding) or the *Classic* chime. The sounds are
+made by GameKeeper itself and kept in `data/sounds`.
 
 ## Keyboard shortcuts
 
@@ -442,6 +446,7 @@ gamekeeper/
   winlaunch.py          starting games, including as administrator
   shortcut.py           creating desktop / Start menu shortcuts
   backup.py             daily zip backups of your records
+  sounds.py             the unlock sounds, generated on the fly
   badges.py             achievement points, badge levels, profile XP
   wishlist.py           the wishlist and its Steam prices
   expenses.py           what counts toward expenses, frozen historical lows

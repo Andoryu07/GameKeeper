@@ -1,16 +1,13 @@
 """The "Achievement unlocked" popup shown over the game."""
 from __future__ import annotations
 
-import math
-import struct
-import wave
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ..storage import DATA_DIR
+from .. import sounds
 from . import style
 
 try:
@@ -18,31 +15,7 @@ try:
 except ImportError:  # multimedia module missing on some installs
     QSoundEffect = None
 
-WIDTH, HEIGHT, MARGIN = 360, 92, 18
-SOUND_FILE = DATA_DIR / "unlock.wav"
-
-
-def _make_chime(path: Path) -> None:
-    """Generate a short two-note chime so no audio file has to ship with the app."""
-    rate = 44100
-    frames = bytearray()
-    total = int(rate * 0.6)
-    notes = ((880.0, 0.0, 0.35), (1318.5, 0.09, 0.5))
-    for i in range(total):
-        t = i / rate
-        v = 0.0
-        for freq, start, length in notes:
-            if start <= t < start + length:
-                lt = t - start
-                env = min(lt / 0.01, 1.0) * math.exp(-lt * 7)
-                v += env * (math.sin(2 * math.pi * freq * t) + 0.3 * math.sin(4 * math.pi * freq * t))
-        frames += struct.pack("<h", int(max(-1, min(1, v * 0.3)) * 32767))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(bytes(frames))
+WIDTH, HEIGHT = 340, 84       # like Steam's: flush in the bottom-right corner, stacked without gaps
 
 
 class _Toast(QWidget):
@@ -59,17 +32,12 @@ class _Toast(QWidget):
 
         card = QWidget(self)
         card.setObjectName("ToastCard")
-        card.setGeometry(6, 6, WIDTH - 12, HEIGHT - 12)
+        card.setGeometry(0, 0, WIDTH, HEIGHT)
         card.setStyleSheet(f"""
             #ToastCard {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2a3f5a, stop:1 {style.BG_DEEP});
-                          border: 1px solid #3d5a78; border-radius: 3px; }}
+                          border: 1px solid #3d5a78; }}
             QLabel {{ background: transparent; }}
         """)
-        shadow = QGraphicsDropShadowEffect(card)
-        shadow.setBlurRadius(18)
-        shadow.setOffset(0, 3)
-        shadow.setColor(QColor(0, 0, 0, 160))
-        card.setGraphicsEffect(shadow)
 
         lay = QHBoxLayout(card)
         lay.setContentsMargins(12, 10, 14, 10)
@@ -88,7 +56,7 @@ class _Toast(QWidget):
         sub.setStyleSheet(f"color: {style.MUTED}; font-size: 11px;")
         for w in (name, sub):
             w.setWordWrap(False)
-            w.setText(w.fontMetrics().elidedText(w.text(), Qt.ElideRight, WIDTH - 120))
+            w.setText(w.fontMetrics().elidedText(w.text(), Qt.ElideRight, WIDTH - 110))
         text.addStretch()
         text.addWidget(head)
         text.addWidget(name)
@@ -186,18 +154,23 @@ class ToastManager:
         self.pending: list[tuple] = []
         self.sound = None
         self.enabled_sound = True
+        self.sound_style = "trophy"
+        self._loaded_style = None
         self.seconds = 6
 
     def _play(self):
         if not (self.enabled_sound and QSoundEffect):
             return
-        if self.sound is None:
+        if self.sound is False:
+            return
+        if self.sound is None or self._loaded_style != self.sound_style:
             try:
-                if not SOUND_FILE.exists():
-                    _make_chime(SOUND_FILE)
-                self.sound = QSoundEffect()
-                self.sound.setSource(QUrl.fromLocalFile(str(SOUND_FILE)))
-                self.sound.setVolume(0.6)
+                path = sounds.sound_file(self.sound_style)
+                if self.sound is None:
+                    self.sound = QSoundEffect()
+                    self.sound.setVolume(0.6)
+                self.sound.setSource(QUrl.fromLocalFile(str(path)))
+                self._loaded_style = self.sound_style
             except Exception:  # noqa: BLE001 - sound is optional
                 self.sound = False
                 return
@@ -210,9 +183,10 @@ class ToastManager:
         return scr.availableGeometry(), scr.geometry()
 
     def _slot(self, i: int) -> QRect:
+        """Slot i counted from the bottom: right in the corner above the taskbar, no gaps."""
         avail, _ = self._screens()
-        y = avail.bottom() - MARGIN - HEIGHT - i * (HEIGHT + 6)
-        return QRect(avail.right() - MARGIN - WIDTH, y, WIDTH, HEIGHT)
+        y = avail.y() + avail.height() - (i + 1) * HEIGHT
+        return QRect(avail.x() + avail.width() - WIDTH, y, WIDTH, HEIGHT)
 
     def show(self, title: str, subtitle: str = "", icon_path: Path | None = None,
              label: str = "ACHIEVEMENT UNLOCKED"):
