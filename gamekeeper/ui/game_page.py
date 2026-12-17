@@ -497,8 +497,9 @@ class GamePage(QWidget):
         self.seg = QButtonGroup(self)
         for i, name in enumerate(("All", "Unlocked", "Locked", "Excluded")):
             b = QPushButton(name)
-            # never squeeze the labels; as tall as the switch, so the chosen part fills its slot
-            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+            # never narrower than the label, but take up any spare width and the full height, so the
+            # buttons always tile the switch and the chosen part fills its slot edge to edge
+            b.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             self.seg.addButton(b, i)
@@ -506,6 +507,7 @@ class GamePage(QWidget):
         self.seg.button(3).setToolTip("Achievements you've left out of this game's list and progress")
         self.seg.button(0).setChecked(True)
         self.seg.idClicked.connect(lambda _: self.refresh_achievements())
+        seg_box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)     # hug its buttons
         tl.addWidget(seg_box)
         self.sort = QComboBox()
         self.sort.addItems(SORTS)
