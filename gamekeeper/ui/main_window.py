@@ -1599,12 +1599,12 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ #
     def open_settings(self):
-        def test(sound, secs, style="trophy"):
+        def test(sound, secs, style="trophy", volume=70):
             t = self.toasts
-            old = (t.enabled_sound, t.seconds, t.sound_style)
-            t.enabled_sound, t.seconds, t.sound_style = sound, secs, style
+            old = (t.enabled_sound, t.seconds, t.sound_style, t.volume)
+            t.enabled_sound, t.seconds, t.sound_style, t.volume = sound, secs, style, volume
             t.show("Test achievement", "This is how unlocks will look")
-            t.enabled_sound, t.seconds, t.sound_style = old
+            t.enabled_sound, t.seconds, t.sound_style, t.volume = old
 
         if SettingsDialog(self.settings, self, test_popup=test).exec():
             self._apply_settings()
@@ -1613,6 +1613,7 @@ class MainWindow(QMainWindow):
         self.toasts.enabled_sound = self.settings.toast_sound
         self.toasts.seconds = self.settings.toast_seconds
         self.toasts.sound_style = self.settings.toast_sound_style
+        self.toasts.volume = self.settings.toast_volume
 
     def _error(self, title: str, msg: str):
         self.statusBar().clearMessage()

@@ -492,8 +492,8 @@ class GamePage(QWidget):
         seg_box = QWidget()
         seg_box.setObjectName("Segmented")
         sbl = QHBoxLayout(seg_box)
-        sbl.setContentsMargins(3, 3, 3, 3)
-        sbl.setSpacing(2)
+        sbl.setContentsMargins(1, 1, 1, 1)      # the chosen part fills its slot, edge to edge
+        sbl.setSpacing(0)
         self.seg = QButtonGroup(self)
         for i, name in enumerate(("All", "Unlocked", "Locked", "Excluded")):
             b = QPushButton(name)

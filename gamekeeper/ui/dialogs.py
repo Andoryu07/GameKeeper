@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-    QDoubleSpinBox, QSpinBox, QVBoxLayout, QWidget,
+    QDoubleSpinBox, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from .. import backup, scanner, shortcut, snapshots, steam
@@ -536,19 +536,35 @@ class SettingsDialog(QDialog):
         self.secs.setValue(settings.toast_seconds)
         self.secs.setSuffix(" s")
         from ..sounds import STYLES
+        from ..sounds import custom_file
         self.sound_style = QComboBox()
         for key, label in STYLES.items():
             self.sound_style.addItem(label, key)
+        mine = custom_file()
+        self.sound_style.addItem(f"My sound: {mine.name}" if mine else "My own sound file...", "custom")
+        self.sound_style.addItem("Choose a sound file...", "pick")
         self.sound_style.setCurrentIndex(max(0, self.sound_style.findData(settings.toast_sound_style)))
-        self.sound.toggled.connect(self.sound_style.setEnabled)
-        self.sound_style.setEnabled(settings.toast_sound)
+        self._style_before = self.sound_style.currentIndex()
+        self.sound_style.activated.connect(self._sound_choice)
+        self.volume = QSlider(Qt.Horizontal)
+        self.volume.setRange(0, 100)
+        self.volume.setValue(settings.toast_volume)
+        self.vol_label = QLabel(f"{settings.toast_volume}%")
+        self.volume.valueChanged.connect(lambda v: self.vol_label.setText(f"{v}%"))
+        vol_row = QHBoxLayout()
+        vol_row.addWidget(self.volume, 1)
+        vol_row.addWidget(self.vol_label)
+        for w in (self.sound_style, self.volume):
+            self.sound.toggled.connect(w.setEnabled)
+            w.setEnabled(settings.toast_sound)
         f2.addRow("", self.sound)
         f2.addRow("Sound", self.sound_style)
+        f2.addRow("Volume", vol_row)
         f2.addRow("Popup duration", self.secs)
         if test_popup:
             test = QPushButton("Show a test popup")
             test.clicked.connect(lambda: test_popup(self.sound.isChecked(), self.secs.value(),
-                                                    self.sound_style.currentData()))
+                                                    self.sound_style.currentData(), self.volume.value()))
             f2.addRow("", test)
         lay.addWidget(box2)
 
@@ -634,6 +650,30 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
 
+    def _sound_choice(self, index: int):
+        """'Choose a sound file...': copy it into data/sounds and use it."""
+        from ..sounds import AUDIO_FILES, custom_file, set_custom_file
+        key = self.sound_style.itemData(index)
+        if key == "custom" and custom_file() is None:
+            key = "pick"
+        if key != "pick":
+            self._style_before = index
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Choose an unlock sound", "", AUDIO_FILES + ";;All files (*)")
+        custom = self.sound_style.findData("custom")
+        if path:
+            try:
+                dest = set_custom_file(path)
+            except OSError as e:
+                QMessageBox.warning(self, "Unlock sound", f"Couldn't copy that file: {e}")
+                self.sound_style.setCurrentIndex(self._style_before)
+                return
+            self.sound_style.setItemText(custom, f"My sound: {dest.name}")
+            self.sound_style.setCurrentIndex(custom)
+            self._style_before = custom
+        else:
+            self.sound_style.setCurrentIndex(self._style_before)
+
     def _emulators(self):
         from .emulators_dialog import EmulatorsDialog
         EmulatorsDialog(self).exec()
@@ -673,6 +713,7 @@ class SettingsDialog(QDialog):
         s.toast_sound = self.sound.isChecked()
         s.toast_seconds = self.secs.value()
         s.toast_sound_style = self.sound_style.currentData()
+        s.toast_volume = self.volume.value()
         s.backup_dir = self.backup_dir.text().strip()
         s.close_to_tray = self.tray.isChecked()
         s.ggdeals_api_key = self.gg_key.text().strip()

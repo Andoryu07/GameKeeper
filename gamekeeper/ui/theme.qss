@@ -138,8 +138,8 @@ QPushButton#Link:hover { color: @text-bright; }
 }
 #CardTitle { color: @muted; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
 #Notice { color: @muted; }
-#Segmented { background: @bg-deep; border-radius: 3px; }
-#Segmented QPushButton { background: transparent; color: @muted; padding: 5px 12px; border: none; border-radius: 2px; }
+#Segmented { background: @bg-deep; border: 1px solid #2a3441; border-radius: 3px; }
+#Segmented QPushButton { background: transparent; color: @muted; padding: 6px 14px; border: none; border-radius: 0; }
 #Segmented QPushButton:hover { color: @text-bright; }
 #Segmented QPushButton:checked:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #44638a, stop:1 #31496a); color: @text-bright;
@@ -190,10 +190,13 @@ QHeaderView::section { background: @panel; color: @muted; border: none; border-r
                        padding: 6px 8px; font-weight: 700; }
 
 QCheckBox::indicator, QListWidget::indicator, QTreeWidget::indicator {
-    width: 14px; height: 14px; border: 1px solid #4b5463; border-radius: 2px; background: @input;
+    width: 16px; height: 16px; border: 1px solid #56606f; border-radius: 4px; background: @input;
 }
-QCheckBox::indicator:checked, QListWidget::indicator:checked, QTreeWidget::indicator:checked { background: @accent-strong; border-color: @accent-strong; }
+QCheckBox::indicator:checked, QListWidget::indicator:checked, QTreeWidget::indicator:checked {
+    background: @accent-strong; border-color: @accent-strong; image: url("{UI_DIR}/check.svg");
+}
 QCheckBox::indicator:hover, QListWidget::indicator:hover, QTreeWidget::indicator:hover { border-color: @accent; }
+QCheckBox { spacing: 8px; }
 
 /* ---------------------------------------------------------------- dialogs */
 QDialog { background: @bg; }

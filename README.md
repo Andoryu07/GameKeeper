@@ -444,10 +444,12 @@ brings the window back.
 
 Achievement popups rise into the bottom-right corner of the screen, just above
 the taskbar, like Steam's: up to three at a time, stacked right on top of each
-other; any more wait their turn. Click a popup to dismiss it. The unlock sound
-can be chosen under **Settings → Achievement popups**: *Trophy* (a soft bell,
-the default), *Retro* (an 8-bit ding) or the *Classic* chime. The sounds are
-made by GameKeeper itself and kept in `data/sounds`.
+other; any more wait their turn. Click a popup to dismiss it.
+
+The unlock sound and its volume are set under **Settings → Achievement popups**:
+*Soft chime* (the default), *Retro blip* or *Classic chime*, all quiet and made
+by GameKeeper itself. Or pick **Choose a sound file...** to use your own (mp3,
+m4a, wav, ogg...): it's copied into `data/sounds`, which stays on your PC.
 
 ## Keyboard shortcuts
 

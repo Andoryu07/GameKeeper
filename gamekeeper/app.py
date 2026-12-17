@@ -9,7 +9,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from .storage import DATA_DIR
-from .ui.fx import GlowInstaller
+from .ui.fx import GlowInstaller, RowToggle
 from .ui.icon import app_icon, ico_file
 from .ui.main_window import MainWindow
 from .ui.style import ACCENT, STYLESHEET
@@ -62,6 +62,8 @@ def run() -> int:
     app.setWindowIcon(app_icon())
     app._fx = GlowInstaller(app)
     app.installEventFilter(app._fx)       # hover glow on the main buttons, everywhere
+    app._rows = RowToggle(app)
+    app.installEventFilter(app._rows)     # tick checklist rows by clicking anywhere on them
     win = MainWindow()
     win._server = _listen(win)
     win.show()

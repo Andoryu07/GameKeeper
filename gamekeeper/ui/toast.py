@@ -4,16 +4,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .. import sounds
 from . import style
 
 try:
-    from PySide6.QtMultimedia import QSoundEffect
+    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 except ImportError:  # multimedia module missing on some installs
-    QSoundEffect = None
+    QMediaPlayer = None
 
 WIDTH, HEIGHT = 340, 84       # like Steam's: flush in the bottom-right corner, stacked without gaps
 
@@ -40,11 +40,12 @@ class _Toast(QWidget):
         """)
 
         lay = QHBoxLayout(card)
-        lay.setContentsMargins(12, 10, 14, 10)
-        lay.setSpacing(12)
+        lay.setContentsMargins(1, 1, 14, 1)       # the icon fills the whole left side, edge to edge
+        lay.setSpacing(14)
+        side = HEIGHT - 2
         ic = QLabel()
-        ic.setFixedSize(56, 56)
-        ic.setPixmap(_rounded(icon, 56) if icon and not icon.isNull() else _trophy(56))
+        ic.setFixedSize(side, side)
+        ic.setPixmap(_square(icon, side) if icon and not icon.isNull() else _trophy(side))
         lay.addWidget(ic)
         text = QVBoxLayout()
         text.setSpacing(2)
@@ -108,18 +109,10 @@ class _Toast(QWidget):
         self.fade_out()
 
 
-def _rounded(pm: QPixmap, size: int) -> QPixmap:
+def _square(pm: QPixmap, size: int) -> QPixmap:
+    """The icon scaled to fill the square (cropped to its middle if it isn't square)."""
     pm = pm.scaled(size, size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-    out = QPixmap(size, size)
-    out.fill(Qt.transparent)
-    p = QPainter(out)
-    p.setRenderHint(QPainter.Antialiasing)
-    path = QPainterPath()
-    path.addRoundedRect(0, 0, size, size, 2, 2)
-    p.setClipPath(path)
-    p.drawPixmap(0, 0, pm)
-    p.end()
-    return out
+    return pm.copy((pm.width() - size) // 2, (pm.height() - size) // 2, size, size)
 
 
 def _trophy(size: int) -> QPixmap:
@@ -127,9 +120,7 @@ def _trophy(size: int) -> QPixmap:
     out.fill(Qt.transparent)
     p = QPainter(out)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor(style.PANEL))
-    p.setPen(Qt.NoPen)
-    p.drawRoundedRect(0, 0, size, size, 2, 2)
+    p.fillRect(out.rect(), QColor(style.PANEL))
     p.setPen(QColor(style.GOLD))
     f = p.font()
     f.setPixelSize(int(size * 0.55))
@@ -155,27 +146,29 @@ class ToastManager:
         self.sound = None
         self.enabled_sound = True
         self.sound_style = "trophy"
-        self._loaded_style = None
+        self.volume = 70
+        self._loaded = None
         self.seconds = 6
 
     def _play(self):
-        if not (self.enabled_sound and QSoundEffect):
+        """Play the unlock sound (a built-in one, or your own mp3 / m4a / wav)."""
+        if not (self.enabled_sound and QMediaPlayer) or self.sound is False:
             return
-        if self.sound is False:
-            return
-        if self.sound is None or self._loaded_style != self.sound_style:
-            try:
-                path = sounds.sound_file(self.sound_style)
-                if self.sound is None:
-                    self.sound = QSoundEffect()
-                    self.sound.setVolume(0.6)
+        try:
+            path = sounds.file_for(self.sound_style)
+            if self.sound is None:
+                self.sound = QMediaPlayer()
+                self._out = QAudioOutput()
+                self.sound.setAudioOutput(self._out)
+            self._out.setVolume(max(0, min(100, self.volume)) / 100)
+            if self._loaded != path:
                 self.sound.setSource(QUrl.fromLocalFile(str(path)))
-                self._loaded_style = self.sound_style
-            except Exception:  # noqa: BLE001 - sound is optional
-                self.sound = False
-                return
-        if self.sound:
+                self._loaded = path
+            self.sound.stop()
+            self.sound.setPosition(0)
             self.sound.play()
+        except Exception:  # noqa: BLE001 - sound is optional
+            self.sound = False
 
     @staticmethod
     def _screens() -> tuple[QRect, QRect]:

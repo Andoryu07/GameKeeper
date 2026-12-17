@@ -6,7 +6,7 @@ works and simply shows its final state.
 from __future__ import annotations
 
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation, QRectF, Qt, QVariantAnimation, Property,
+    QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation, QRectF, Qt, QTimer, QVariantAnimation, Property,
 )
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QProgressBar, QPushButton, QWidget
@@ -210,3 +210,67 @@ def fade_in(widget: QWidget, ms: int = 220, rise: int = 14):
     fade.start()
     slide.start()
     widget._fx_fade = (fade, slide)
+
+
+class RowToggle(QObject):
+    """Tick a checklist row by clicking anywhere on it, not just its little box.
+
+    Installed once on the application. After a click on a checkable row of a list or
+    tree, if Qt didn't flip the box itself (the click wasn't on it), the row is flipped.
+    A double-click (e.g. to rename a row) puts it back.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._pressed = None          # (view, item, column, state) of the last press
+        self._flipped = None          # the row this flipped last (a double-click undoes it)
+
+    def _hit(self, viewport, pos):
+        from PySide6.QtWidgets import QListWidget, QTreeWidget
+        view = viewport.parent()
+        if isinstance(view, QListWidget):
+            item = view.itemAt(pos)
+            return (view, item, 0) if item is not None and item.flags() & Qt.ItemIsUserCheckable else None
+        if isinstance(view, QTreeWidget):
+            item = view.itemAt(pos)
+            return (view, item, 0) if item is not None and item.flags() & Qt.ItemIsUserCheckable else None
+        return None
+
+    @staticmethod
+    def _state(item, col):
+        return item.checkState(col) if hasattr(item, "treeWidget") else item.checkState()
+
+    @staticmethod
+    def _set(item, col, state):
+        if hasattr(item, "treeWidget"):
+            item.setCheckState(col, state)
+        else:
+            item.setCheckState(state)
+
+    def eventFilter(self, obj, event):
+        t = event.type()
+        if t in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick) \
+                and event.button() == Qt.LeftButton and isinstance(obj, QWidget) and obj.parent() is not None:
+            hit = self._hit(obj, event.position().toPoint())
+            if t == QEvent.MouseButtonPress:
+                self._pressed = (*hit, self._state(hit[1], hit[2])) if hit else None
+            elif t == QEvent.MouseButtonRelease and hit and self._pressed and self._pressed[1] is hit[1]:
+                view, item, col, before = self._pressed
+                self._pressed = None
+                QTimer.singleShot(0, lambda: self._flip(item, col, before))
+            elif t == QEvent.MouseButtonDblClick and hit and self._flipped is hit[1]:
+                item, col = hit[1], hit[2]
+                self._flipped = None
+                QTimer.singleShot(0, lambda: self._flip(item, col, None, undo=True))
+        return False
+
+    def _flip(self, item, col, before, undo: bool = False):
+        try:
+            now = self._state(item, col)
+        except RuntimeError:      # the row is gone
+            return
+        if undo or now == before:
+            self._set(item, col, Qt.Unchecked if now == Qt.Checked else Qt.Checked)
+            self._flipped = None if undo else item
+        else:
+            self._flipped = None

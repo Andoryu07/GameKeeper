@@ -20,6 +20,8 @@ def _load() -> tuple[dict[str, str], str]:
     # longest names first so @panel-hover isn't replaced as @panel + "-hover"
     for name in sorted(colors, key=len, reverse=True):
         body = body.replace(f"@{name}", colors[name])
+    # images next to this file (QSS needs their full path)
+    body = body.replace("{UI_DIR}", THEME_FILE.parent.as_posix())
     return colors, body
 
 
