@@ -198,6 +198,12 @@ class AddGameDialog(QDialog):
         form.addRow("Name", self.name)
         self.kind = _kind_combo(ps_kind)
         form.addRow("Kind", self.kind)
+        self.exo = QLineEdit()
+        self.exo.setPlaceholderText("Optional: the game's Exophase achievements / trophies page")
+        self.exo.setToolTip("Paste it to import the list straight away. Leave it empty to search Exophase "
+                            "after adding.")
+        form.addRow("Exophase link", self.exo)
+        self._exo_form = form
         form.addRow("Launch options", self.args)
         self.admin = QCheckBox("Run as administrator")
         self.admin.setToolTip("Windows will ask for permission each time the game starts.")
@@ -217,9 +223,9 @@ class AddGameDialog(QDialog):
         b3.addWidget(_hint("You can also leave this off and pull the data later from the game's page, "
                            "e.g. when you're about to start a new playthrough."))
         lay.addWidget(box3, 1)
-        self.ps_hint = _hint("PlayStation games get their trophy list from Exophase: after adding, the trophy "
-                             "list opens, where <b>Import from Exophase</b> brings in every trophy with its "
-                             "icon, grade and rarity.")
+        self.ps_hint = _hint("PlayStation games get their trophy list from Exophase: after adding, Exophase opens "
+                             "(on the link above, if you pasted one) and the trophies come in with their icons, "
+                             "grades and rarity, along with the game's artwork.")
         lay.addWidget(self.ps_hint)
         self._steam_box = box3
         self.kind.currentIndexChanged.connect(self._kind_changed)
@@ -281,6 +287,7 @@ class AddGameDialog(QDialog):
         ps = bool(self.kind.currentData())
         self._steam_box.setVisible(not ps)
         self.ps_hint.setVisible(ps)
+        self._exo_form.setRowVisible(self.exo, ps)
 
     def _toggle_no_files(self, on: bool):
         for w in self._file_widgets:
@@ -306,7 +313,8 @@ class AddGameDialog(QDialog):
         ps_kind = self.kind.currentData() or ""
         self.game = Game(name=name, exe=exe, args=self.args.text().strip(),
                          install_dir=folder, appid=None if ps_kind else self.linker.appid,
-                         categories=self.cats.selected(), run_as_admin=self.admin.isChecked(), ps_kind=ps_kind)
+                         categories=self.cats.selected(), run_as_admin=self.admin.isChecked(), ps_kind=ps_kind,
+                         exophase_url=self.exo.text().strip() if ps_kind else "")
         self.fetch_now = self.fetch.isChecked() and self.game.appid is not None
         super().accept()
 

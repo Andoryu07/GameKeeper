@@ -302,6 +302,11 @@ class AddAndroidDialog(QDialog):
         f.addRow("Name", self.name)
         self.emu = EmulatorPicker("android")
         f.addRow("Emulator", self.emu)
+        self.exo = QLineEdit()
+        self.exo.setPlaceholderText("Optional: the game's Exophase achievements / trophies page")
+        self.exo.setToolTip("Paste it to import the list straight away. Leave it empty to search Exophase "
+                            "after adding.")
+        f.addRow("Exophase link", self.exo)
         self.cats = CategoryPicker(library, [preset_category] if preset_category else [])
         f.addRow("Collections", self.cats)
         lay.addLayout(f)
@@ -339,7 +344,7 @@ class AddAndroidDialog(QDialog):
         info = self.info if self._info_pkg == pkg else None
         name = self.name.text().strip() or (info or {}).get("name") or pkg
         self.game = Game(name=name, exe="", platform="android", package=pkg, emulator=self.emu.emulator_id,
-                         categories=self.cats.selected())
+                         categories=self.cats.selected(), exophase_url=self.exo.text().strip())
         if self._info_pkg != pkg:
             self.info = None
         super().accept()

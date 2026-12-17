@@ -213,6 +213,20 @@ The import also offers the game's own artwork from the page (for Android games
 too): its image becomes the icon and the cover, and the page's background
 becomes the banner on the game's page. Artwork you set yourself is kept.
 
+**Faster importing** (Android and PlayStation games):
+
+- A game's Exophase page is read by itself as soon as it opens in the import
+  window; just click the right search result.
+- Paste the game's Exophase link when adding it (the *Exophase link* field), or
+  in the list window (⚙ → **Edit achievement list...**), to skip the search.
+- Adding an Android or PlayStation game runs the import straight away; its
+  artwork is used where the game has none yet.
+- GameKeeper remembers each game's Exophase page: ⚙ → **Refresh from Exophase**
+  re-reads it, adding new achievements and updating rarity while keeping your
+  unlocks.
+- **+ Add game → Import lists from Exophase (several games)...** imports a list
+  of ticked games one after another (with *Skip this game* and *Stop*).
+
 ## Achievements
 
 ### Getting the achievement list
@@ -440,6 +454,7 @@ gamekeeper/
   android_ach.py        experimental: Android unlocks from the emulator's log
   custom_ach.py         your own achievement lists, reading pasted lists
   ui/exophase_import.py importing a list from an Exophase page in a built-in browser
+  ui/exophase_batch.py  picking several games to import from Exophase
   triggers/             loads per-game save-file rules from data/triggers/
   tracking.py           combines unlock sources for a game
   runner.py             launching games, playtime, watching for unlocks

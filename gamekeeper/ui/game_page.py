@@ -369,6 +369,7 @@ class GamePage(QWidget):
     achievements_deleted = Signal(str, list)       # game id, api names
     restore_deleted = Signal(str)
     edit_achievements = Signal(str)                # game id: edit your own achievement list
+    refresh_exophase = Signal(str)                 # game id: re-import its list from its Exophase page
     review_saved = Signal(str, float, str)         # game id, rating, review text
     notes_saved = Signal(str, str)
     craft_badge = Signal(str)
@@ -1072,6 +1073,10 @@ class GamePage(QWidget):
             a2.setEnabled(bool(g.appid))
         if g.uses_own_achievements:
             m.addAction("Edit achievement list...", lambda: self.edit_achievements.emit(g.id))
+            if g.platform == "android" or g.ps_kind or g.exophase_url:
+                r = m.addAction("Refresh from Exophase" if g.exophase_url else "Import from Exophase...",
+                                lambda: self.refresh_exophase.emit(g.id))
+                r.setToolTip("New achievements are added and rarity updated; your unlocks are kept.")
         m.addSeparator()
         if self.achset and self.achset.excluded_count:
             excl = [a.api_name for a in self.achset.items if a.excluded]

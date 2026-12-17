@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass, field
+import re
 import time
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
 
 from ..storage import DATA_DIR
@@ -150,13 +152,36 @@ def _is_playstation(platform: str) -> bool:
     return platform.upper().startswith("PS")
 
 
+LIST_PAGE = re.compile(r"/(achievements|trophies)/?$")
+
+
+def exophase_link(text: str) -> str:
+    """The Exophase address in pasted text ("" if it isn't one)."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = "https://" + text
+    url = QUrl(text)
+    return url.toString() if url.isValid() and on_exophase(url) else ""
+
+
+def on_exophase(url: QUrl) -> bool:
+    return url.host().endswith("exophase.com")
+
+
+def is_list_page(url: QUrl) -> bool:
+    return on_exophase(url) and bool(LIST_PAGE.search(url.path()))
+
+
 class ExophaseImportDialog(QDialog):
     """``entries`` after accept: [{name, description, percent, ext_id, icon_file, grade}].
 
     ``platform`` is "android", or a PlayStation kind such as "PS5" for trophies.
     """
 
-    def __init__(self, game_name: str = "", platform: str = "android", parent=None):
+    def __init__(self, game_name: str = "", platform: str = "android", parent=None, url: str = "",
+                 batch_label: str = ""):
         super().__init__(parent)
         from PySide6.QtWebEngineCore import QWebEnginePage
         from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -168,6 +193,9 @@ class ExophaseImportDialog(QDialog):
         self.setWindowTitle(f"Import {self.what} from Exophase")
         self.resize(1200, 860)
         self.entries: list[dict] = []
+        self.page_url = ""                        # the page the list came from
+        self.stopped = False                      # batch import: "Stop" was clicked
+        self._reading = False
         self.art: dict[str, str] = {}             # "icon" / "background" -> saved file
         self._art_urls: dict[str, str] = {}
         self._pending: dict[str, dict] = {}       # icon url -> entry waiting for its file
@@ -184,11 +212,21 @@ class ExophaseImportDialog(QDialog):
         bar.addWidget(back)
         bar.addWidget(self.address, 1)
         bar.addWidget(self.import_btn)
+        if batch_label:
+            skip = QPushButton("Skip this game")
+            skip.clicked.connect(self.reject)
+            stop = QPushButton("Stop")
+            stop.setObjectName("Danger")
+            stop.clicked.connect(self._stop)
+            bar.addWidget(skip)
+            bar.addWidget(stop)
+            head = QLabel(batch_label)
+            head.setStyleSheet(f"color: {style.TEXT_BRIGHT}; font-weight: 700;")
+            lay.addWidget(head)
         lay.addLayout(bar)
-        self.status = QLabel(f"Find the game on Exophase and open {self.page_hint}, then click "
-                             "<b>Import this page</b>."
-                             + (f" Pick the {platform.upper()} version if the game is on several "
-                                "PlayStations." if self.trophies else ""))
+        self.status = QLabel(f"Find the game on Exophase and open {self.page_hint}: it's imported as soon as "
+                             "it opens." + (f" Pick the {platform.upper()} version if the game is on several "
+                                            "PlayStations." if self.trophies else ""))
         self.status.setStyleSheet(f"color: {style.MUTED};")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
@@ -210,7 +248,10 @@ class ExophaseImportDialog(QDialog):
         back.clicked.connect(self.view.back)
         lay.addWidget(self.view, 1)
 
-        if game_name:
+        if exophase_link(url):
+            self.status.setText("Opening the game's Exophase page...")
+            self.view.setUrl(QUrl(exophase_link(url)))
+        elif game_name:
             words = f"{platform} trophies" if self.trophies else "android achievements"
             self.view.setUrl(QUrl("https://duckduckgo.com/?q=" + quote_plus(f"exophase {game_name} {words}")))
         else:
@@ -227,9 +268,17 @@ class ExophaseImportDialog(QDialog):
         self.status.setText(f"<span style='color:{style.GOLD}'>The site closed the page in this window.</span> "
                             "Press Enter in the address bar to try again.")
 
+    def _stop(self):
+        self.stopped = True
+        self.reject()
+
     def _loaded(self, ok: bool):
         _log(f"Exophase: {'loaded' if ok else 'failed to load'} {self.view.url().toString()}")
-        if not ok:
+        if ok and is_list_page(self.view.url()):
+            # an achievements / trophies page: read it by itself (a moment later, for late content)
+            url = self.view.url()
+            QTimer.singleShot(900, lambda: self._auto_read(url))
+        elif not ok:
             self.status.setText(f"<span style='color:{style.GOLD}'>The page didn't load.</span> "
                                 "Check your connection and press Enter in the address bar to try again.")
 
@@ -238,17 +287,25 @@ class ExophaseImportDialog(QDialog):
         if text:
             self.view.setUrl(QUrl.fromUserInput(text))
 
+    def _auto_read(self, url: QUrl):
+        if self.view.url() == url and not self._reading and not self.entries:
+            self._read()
+
     # ------------------------------------------------------------------ #
     def _read(self):
-        if "exophase.com" not in self.view.url().host():
+        if self._reading:
+            return
+        if not on_exophase(self.view.url()):
             self.status.setText(f"Open {self.page_hint} on exophase.com first.")
             return
         self.import_btn.setEnabled(False)
+        self._reading = True
         self.status.setText("Reading the page...")
         self.view.page().runJavaScript(page_script(self.trophies), 0, self._got_page)
 
     def _got_page(self, result):
         self.import_btn.setEnabled(True)
+        self._reading = False
         try:
             data = json.loads(result or "{}")
         except (TypeError, ValueError):
@@ -258,6 +315,7 @@ class ExophaseImportDialog(QDialog):
             self.status.setText(f"No {self.what} found on this page. Open {self.page_hint}.")
             _log(f"Exophase: nothing found on {self.view.url().toString()}")
             return
+        self.page_url = data.get("url") or self.view.url().toString()
         self.entries = []
         for i in items:
             try:
@@ -347,34 +405,91 @@ class ExophaseImportDialog(QDialog):
         super().done(result)
 
 
-def apply_artwork(game, art: dict[str, str]) -> list[str]:
+def apply_artwork(game, art: dict[str, str], only_missing: bool = False) -> list[str]:
     """Use a page's artwork for a game: its image as icon and (on a blurred copy) cover, the
-    background as the banner. Artwork you set yourself is kept. Returns what was changed."""
+    background as the banner. Artwork you set yourself is kept, and with ``only_missing`` any
+    artwork the game already has. Returns what was changed."""
     from PySide6.QtGui import QImage
 
     from ..retroach import compose_cover
     changed = []
     game.folder.mkdir(parents=True, exist_ok=True)
+
+    def free(kind: str) -> bool:
+        if kind in game.custom_art:
+            return False
+        return not (only_missing and game.art_path(kind).exists())
+
     icon = QImage(art.get("icon", "")) if art.get("icon") else QImage()
     if not icon.isNull():
         # square, like the cover: the whole picture fitted onto a blurred copy of itself
-        if "icon" not in game.custom_art and compose_cover(Path(art["icon"]), game.icon_path, 256, 256):
+        if free("icon") and compose_cover(Path(art["icon"]), game.icon_path, 256, 256):
             changed.append("icon")
-        if "cover" not in game.custom_art and compose_cover(Path(art["icon"]), game.cover_path):
+        if free("cover") and compose_cover(Path(art["icon"]), game.cover_path):
             changed.append("cover")
     bg = QImage(art.get("background", "")) if art.get("background") else QImage()
-    if not bg.isNull() and "hero" not in game.custom_art and bg.save(str(game.hero_path), "JPG", 92):
+    if not bg.isNull() and free("hero") and bg.save(str(game.hero_path), "JPG", 92):
         changed.append("background")
     return changed
 
 
-def open_import(game_name: str, parent=None, platform: str = "android") -> tuple[list[dict], dict] | None:
-    """(the list's entries, the page's artwork files) after "Import this page", or None."""
+def save_icon(achset, api: str, src: str) -> tuple[str, str]:
+    """Copy an achievement icon into the game's icons folder, with a grey copy for locked."""
+    from PySide6.QtGui import QImage
+    achset.icons_dir.mkdir(parents=True, exist_ok=True)
+    img = QImage(src).scaled(128, 128, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    icon, gray = f"custom_{api}.png", f"custom_{api}_gray.png"
+    img.save(str(achset.icons_dir / icon), "PNG")
+    img.convertToFormat(QImage.Format_Grayscale8).save(str(achset.icons_dir / gray), "PNG")
+    return icon, gray
+
+
+def merge_into(game, entries: list[dict]) -> tuple[int, int]:
+    """Put an imported list into a game's achievements: ones with the same name are updated
+    (description, rarity, grade, icon), new ones added. Unlocks are kept. Returns (added, updated)."""
+    from .. import custom_ach
+    from ..storage import AchievementSet
+    achset = AchievementSet(game.id)
+    by_name = {a.name.strip().lower(): a for a in achset.items}
+    added = updated = 0
+    for e in entries:
+        a = by_name.get(e["name"].strip().lower())
+        if a is None:
+            a = custom_ach.to_achievements([e])[0]
+            achset.items.append(a)
+            by_name[a.name.strip().lower()] = a
+            added += 1
+        else:
+            if e["description"]:
+                a.description = e["description"]
+            updated += 1
+        if e["percent"] is not None:
+            a.global_percent = e["percent"]
+        if e.get("grade"):
+            a.grade = e["grade"]
+        if e.get("icon_file"):
+            a.icon, a.icon_gray = save_icon(achset, a.api_name, e["icon_file"])
+    achset.save()
+    return added, updated
+
+
+@dataclass
+class ImportResult:
+    entries: list[dict] = field(default_factory=list)   # empty: the window was closed / skipped
+    art: dict[str, str] = field(default_factory=dict)  # "icon" / "background" -> saved file
+    page_url: str = ""
+    stopped: bool = False                               # batch import: "Stop" was clicked
+
+
+def open_import(game_name: str, parent=None, platform: str = "android", url: str = "",
+                batch_label: str = "") -> ImportResult:
     if not available():
         QMessageBox.information(parent, "Import from Exophase",
                                 "This needs Qt's web browser component. Install it with:\n\n"
                                 "py -m pip install PySide6-Addons\n\nthen restart GameKeeper.")
-        return None
-    dlg = ExophaseImportDialog(game_name, platform, parent)
+        return ImportResult(stopped=True)
+    dlg = ExophaseImportDialog(game_name, platform, parent, url=url, batch_label=batch_label)
     dlg.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
-    return (dlg.entries, dict(dlg.art)) if dlg.exec() else None
+    if dlg.exec():
+        return ImportResult(dlg.entries, dict(dlg.art), dlg.page_url)
+    return ImportResult(stopped=dlg.stopped)

@@ -236,6 +236,7 @@ class Game:
     package: str = ""               # android: app package name, e.g. com.supercell.clashroyale
     ra_game_id: int | None = None   # RetroAchievements game id
     ps_kind: str = ""              # a PlayStation game played on PC (port or emulator): "PS5", "PS4", "PS3"...
+    exophase_url: str = ""         # the Exophase page its own achievement list was imported from
     save_path: str = ""             # the game's save file, for games whose rules need it
     keep_save_copies: bool = False  # snapshot the save each time it changes (for working out rules)
     notes: str = ""

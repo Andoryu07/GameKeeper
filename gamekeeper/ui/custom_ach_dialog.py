@@ -4,7 +4,8 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+    QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QMessageBox,
     QPlainTextEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
 
@@ -74,6 +75,7 @@ class CustomAchievementsDialog(QDialog):
         self.achset = AchievementSet(game.id)
         self._icons: dict[str, str] = {}          # api name -> new icon file picked here
         self.artwork: dict[str, str] = {}         # the game's artwork from an Exophase page, used on Save
+        self.page_url = game.exophase_url         # the Exophase page the list comes from
         lay = QVBoxLayout(self)
         what = "trophies" if game.ps_kind else "achievements"
         hint = (f"Add this game's {what}: import them from Exophase, one by one, or paste a whole list. "
@@ -103,6 +105,14 @@ class CustomAchievementsDialog(QDialog):
             self.tree.setColumnHidden(COL_GRADE, True)
         if game.platform != "android":
             self.tree.setColumnHidden(COL_ID, True)
+
+        link_row = QHBoxLayout()
+        self.link = QLineEdit(game.exophase_url)
+        self.link.setPlaceholderText("Exophase link (optional): paste the game's achievements / trophies page")
+        self.link.returnPressed.connect(self._import)
+        link_row.addWidget(QLabel("Exophase page"))
+        link_row.addWidget(self.link, 1)
+        lay.addLayout(link_row)
 
         row = QHBoxLayout()
         for text, fn in (("+ Add", self._new), ("Import from Exophase...", self._import),
@@ -175,12 +185,18 @@ class CustomAchievementsDialog(QDialog):
                                     f"Added {added}. {skipped} were already in the list and were skipped.")
 
     def _import(self):
-        from .exophase_import import open_import
+        from .exophase_import import exophase_link, open_import
         trophies = bool(self.game.ps_kind)
-        result = open_import(self.game.name, self, self.game.ps_kind or "android")
-        if not result or not result[0]:
+        typed = self.link.text().strip()
+        if typed and not exophase_link(typed):
+            QMessageBox.warning(self, "Import from Exophase", "That isn't an exophase.com address.")
             return
-        entries, art = result
+        result = open_import(self.game.name, self, self.game.ps_kind or "android", url=typed)
+        if not result.entries:
+            return
+        entries, art = result.entries, result.art
+        self.page_url = result.page_url or self.page_url
+        self.link.setText(self.page_url)
         rows = {it.text(COL_NAME).strip().lower(): it for it in self._items()}
         added = updated = 0
         for e in entries:
@@ -249,14 +265,8 @@ class CustomAchievementsDialog(QDialog):
         self._count()
 
     def _save_icon(self, api: str, src: str) -> tuple[str, str]:
-        """Copy an icon into the game's icons folder, with a grey version for locked."""
-        self.achset.icons_dir.mkdir(parents=True, exist_ok=True)
-        img = QImage(src).scaled(128, 128, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        icon, gray = f"custom_{api}.png", f"custom_{api}_gray.png"
-        img.save(str(self.achset.icons_dir / icon), "PNG")
-        dark = img.convertToFormat(QImage.Format_Grayscale8)
-        dark.save(str(self.achset.icons_dir / gray), "PNG")
-        return icon, gray
+        from .exophase_import import save_icon
+        return save_icon(self.achset, api, src)
 
     def accept(self):
         old = self.achset.by_name()

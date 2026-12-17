@@ -340,6 +340,7 @@ class MainWindow(QMainWindow):
         p.edit.connect(self.edit_game)
         p.fetch_data.connect(self.fetch_game_data)
         p.edit_achievements.connect(self.edit_achievements)
+        p.refresh_exophase.connect(self.import_exophase)
         p.import_steam.connect(self.import_steam)
         p.remove.connect(self.remove_game)
         p.toggle_favorite.connect(self.toggle_favorite)
@@ -776,6 +777,8 @@ class MainWindow(QMainWindow):
         m.addAction("Import a ROM folder...", self.import_roms)
         m.addSeparator()
         m.addAction("Android game...", self.add_android)
+        m.addSeparator()
+        m.addAction("Import lists from Exophase (several games)...", self.import_exophase_many)
         btn = self.add_btn
         m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
 
@@ -795,8 +798,8 @@ class MainWindow(QMainWindow):
         self._added(dlg.game)
         if dlg.fetch_now:
             self.fetch_steam_data(dlg.game.id)
-        elif dlg.game.ps_kind:      # straight on to its trophy list
-            QTimer.singleShot(250, lambda: self.edit_achievements(dlg.game.id))
+        elif dlg.game.ps_kind:      # straight on to its trophies
+            QTimer.singleShot(250, lambda: self.import_exophase(dlg.game.id))
 
     def add_rom(self, rom: str = ""):
         dlg = AddRomDialog(self.library, self.settings, self._preset_category(), rom or "", self)
@@ -814,6 +817,7 @@ class MainWindow(QMainWindow):
         self.emus = Emulators()
         self._added(dlg.game)
         self.fetch_android_data(dlg.game.id, dlg.info)
+        QTimer.singleShot(400, lambda: self.import_exophase(dlg.game.id))     # and its achievements
 
     def import_roms(self):
         if getattr(self, "_importing", False):
@@ -1258,6 +1262,7 @@ class MainWindow(QMainWindow):
         from .custom_ach_dialog import CustomAchievementsDialog
         dlg = CustomAchievementsDialog(g, self)
         if dlg.exec():
+            g.exophase_url = dlg.page_url or g.exophase_url
             self._update_counts(g, dlg.achset)
             art = []
             if dlg.artwork:
@@ -1268,6 +1273,50 @@ class MainWindow(QMainWindow):
                 self._artwork_changed(g)
             self.statusBar().showMessage(f"{g.name}: {dlg.achset.total} achievement(s) saved"
                                          + (f", new {', '.join(art)}" if art else "") + ".", 6000)
+
+    def import_exophase(self, game_id: str, batch_label: str = ""):
+        """Import (or refresh) a game's list from Exophase without the list window: the page opens on
+        the game's saved link, or a search, and is read as soon as it's open. Artwork is used where the
+        game has none. Returns the ImportResult (or None)."""
+        from .exophase_import import apply_artwork, merge_into, open_import
+        g = self.library.get(game_id)
+        if not g:
+            return None
+        res = open_import(g.name, self, g.ps_kind or "android", url=g.exophase_url, batch_label=batch_label)
+        if not res.entries:
+            return res
+        added, updated = merge_into(g, res.entries)
+        g.exophase_url = res.page_url or g.exophase_url
+        art = apply_artwork(g, res.art, only_missing=True) if res.art else []
+        self._update_counts(g, AchievementSet(g.id))
+        self._refresh_game(g)
+        if art:
+            self._artwork_changed(g)
+        what = "trophies" if g.ps_kind else "achievements"
+        self.statusBar().showMessage(f"{g.name}: {added} new {what}" + (f", {updated} updated" if updated else "")
+                                     + (f", new {', '.join(art)}" if art else "") + " from Exophase.", 8000)
+        return res
+
+    def import_exophase_many(self):
+        """Import the lists of several Android / PlayStation games, one after another."""
+        from .exophase_batch import ExophaseBatchDialog
+        dlg = ExophaseBatchDialog(self.library, self)
+        if not dlg.exec() or not dlg.chosen:
+            return
+        done = skipped = 0
+        for i, gid in enumerate(dlg.chosen, 1):
+            g = self.library.get(gid)
+            res = self.import_exophase(gid, batch_label=f"Game {i} of {len(dlg.chosen)}: {g.name if g else ''}")
+            if res is None or res.stopped:
+                break
+            if res.entries:
+                done += 1
+            else:
+                skipped += 1
+        left = len(dlg.chosen) - done - skipped
+        QMessageBox.information(self, "Import from Exophase",
+                                f"Imported {done} game(s)" + (f", skipped {skipped}" if skipped else "")
+                                + (f", {left} not done (stopped)" if left else "") + ".")
 
     def _check_ra_link(self, g: Game):
         """Unlocks went to another RetroAchievements game: offer to link this one to it."""
