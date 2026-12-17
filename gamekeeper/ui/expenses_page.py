@@ -145,6 +145,7 @@ class ExpensesPage(QWidget):
         self.seg = QButtonGroup(self)
         for i, cur in enumerate(CURRENCIES):
             b = QPushButton(cur)
+            b.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)   # fill the switch's height
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             self.seg.addButton(b, i)

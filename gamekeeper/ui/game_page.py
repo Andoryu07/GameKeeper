@@ -497,7 +497,8 @@ class GamePage(QWidget):
         self.seg = QButtonGroup(self)
         for i, name in enumerate(("All", "Unlocked", "Locked", "Excluded")):
             b = QPushButton(name)
-            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)   # never squeeze the labels
+            # never squeeze the labels; as tall as the switch, so the chosen part fills its slot
+            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             self.seg.addButton(b, i)
