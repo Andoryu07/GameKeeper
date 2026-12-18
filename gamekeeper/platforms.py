@@ -66,15 +66,39 @@ SYSTEMS: dict[str, System] = {s.id: s for s in (
     System("coleco", "ColecoVision", "CV", 44, (".col",)),
     System("msx", "MSX", "MSX", 29, (".mx1", ".mx2", ".rom")),
     System("xbox", "Xbox", "Xbox", None, (".xiso",), "title"),
+    # arcade romsets (MAME / FinalBurn Neo): a .zip of many chip dumps, named after the game
+    # ("dkong.zip"). The name must stay as it is: emulators and RetroAchievements go by it.
+    System("arcade", "Arcade", "ARC", 27, (".7z",), "arcade"),
 )}
 
 ARCHIVES = (".zip",)
+
+
+IGNORED_IN_ZIPS = (".txt", ".nfo", ".diz", ".jpg", ".png", ".pdf", ".url", ".htm", ".html")
+
+
+def is_arcade_set(path: str | Path) -> bool:
+    """An arcade romset: a zip of several chip dumps, rather than one game file."""
+    p = Path(path)
+    if p.suffix.lower() == ".7z":
+        return True
+    if p.suffix.lower() not in ARCHIVES:
+        return False
+    try:
+        with zipfile.ZipFile(p) as z:
+            files = [i.filename for i in z.infolist()
+                     if not i.is_dir() and Path(i.filename).suffix.lower() not in IGNORED_IN_ZIPS]
+    except (zipfile.BadZipFile, OSError):
+        return False
+    return len(files) >= 3
 
 
 def systems_for_file(path: str | Path) -> list[System]:
     """Systems a file could belong to, judged by its extension (zip: by the file inside)."""
     p = Path(path)
     ext = p.suffix.lower()
+    if is_arcade_set(p):
+        return [SYSTEMS["arcade"]]
     if ext in ARCHIVES:
         inner = _zip_member(p)
         ext = Path(inner).suffix.lower() if inner else ""
@@ -104,6 +128,7 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "saturn": ("saturn", "sega saturn"),
     "dreamcast": ("dreamcast", "dc"),
     "xbox": ("xbox",),
+    "arcade": ("arcade", "mame", "fbneo", "fba", "finalburn"),
 }
 
 
@@ -193,6 +218,10 @@ PRESETS: list[dict] = [
     {"name": "RetroArch (Genesis Plus GX)", "exe_hint": "retroarch.exe",
      "args": '-L "cores\\genesis_plus_gx_libretro.dll" "{rom}"', "systems": ["genesis", "sms", "gg", "segacd"]},
     {"name": "BlastEm", "exe_hint": "blastem.exe", "args": '"{rom}"', "systems": ["genesis", "sms"]},
+    {"name": "RALibretro (Arcade - FinalBurn Neo)", "exe_hint": "RALibretro.exe",
+     "args": '--core fbneo_libretro --system 27 --game "{rom}"', "systems": ["arcade"]},
+    {"name": "RetroArch (Arcade - FinalBurn Neo)", "exe_hint": "retroarch.exe",
+     "args": '-L "cores\\fbneo_libretro.dll" "{rom}"', "systems": ["arcade"]},
     {"name": "Kega Fusion", "exe_hint": "Fusion.exe", "args": '"{rom}"', "systems": ["genesis", "sms", "gg", "32x", "segacd"]},
     {"name": "xemu", "exe_hint": "xemu.exe", "args": '-dvd_path "{rom}"', "systems": ["xbox"]},
     {"name": "BlueStacks", "exe_hint": "HD-Player.exe", "args": '--instance {instance} --cmd launchApp --package "{package}"', "systems": ["android"]},
@@ -292,6 +321,9 @@ def rom_hash(path: str | Path, system: str) -> str | None:
     sys = SYSTEMS.get(system)
     if not sys or sys.hash == "title":
         return None
+    if sys.hash == "arcade":
+        # arcade: RetroAchievements hashes the romset's name ("dkongj"), not its contents
+        return hashlib.md5(Path(path).stem.encode()).hexdigest()
     try:
         data = _read_rom(Path(path))
     except OSError:

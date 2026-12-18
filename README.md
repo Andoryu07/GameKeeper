@@ -77,6 +77,14 @@ fill in the right command line and the systems each emulator runs:
 `{rom}` is replaced by the game's ROM. Anything else can be added as
 "Other emulator" with your own command line.
 
+**Arcade games** (MAME / FinalBurn Neo romsets such as `dkong.zip`) are
+recognized as *Arcade*: a zip holding several chip dumps instead of one game
+file. Use the **RALibretro (Arcade - FinalBurn Neo)** preset (RetroAchievements
+built in; install the FinalBurn Neo core once in RALibretro under Settings →
+Manage Cores) or **RetroArch (Arcade - FinalBurn Neo)**. Keep the romset's file
+name exactly as it is (`dkongj.zip`, not `Donkey Kong.zip`): the emulator and
+RetroAchievements both identify the game by it.
+
 Then add games in either of two ways:
 
 - **+ Add game → Retro game (ROM)...**: pick one ROM or disc image. The system is
