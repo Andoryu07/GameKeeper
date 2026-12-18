@@ -148,7 +148,14 @@ class RALinker(QWidget):
     def set_match(self, match: dict | None):
         """Show an automatic match as the selection."""
         if not match:
-            self.status.setText("No automatic match found. Search above to link it by hand.")
+            if self.system == "arcade":
+                self.status.setText(
+                    "RetroAchievements doesn't recognize this romset. Each arcade game supports only "
+                    "certain sets (listed under \u201cSupported Game Files\u201d on its RetroAchievements "
+                    "page), so with this one the emulator won't unlock anything. You can still link it "
+                    "by hand above to see the achievements.")
+            else:
+                self.status.setText("No automatic match found. Search above to link it by hand.")
             return
         self._show_results([match])
         self.results.setCurrentRow(1)

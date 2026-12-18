@@ -81,9 +81,13 @@ fill in the right command line and the systems each emulator runs:
 recognized as *Arcade*: a zip holding several chip dumps instead of one game
 file. Use the **RALibretro (Arcade - FinalBurn Neo)** preset (RetroAchievements
 built in; install the FinalBurn Neo core once in RALibretro under Settings →
-Manage Cores) or **RetroArch (Arcade - FinalBurn Neo)**. Keep the romset's file
-name exactly as it is (`dkongj.zip`, not `Donkey Kong.zip`): the emulator and
-RetroAchievements both identify the game by it.
+Manage Cores; without it RALibretro says "Could not load fbneo_libretro") or
+**RetroArch (Arcade - FinalBurn Neo)**. Keep the romset's file name exactly as
+it is (`dkong.zip`, not `Donkey Kong.zip`): the emulator and RetroAchievements
+both identify the game by it. RetroAchievements only supports the sets listed
+under *Supported Game Files* on each game's page. Donkey Kong, for example,
+supports `dkong` (US set 1) but not the Japanese `dkongj`, so that set loads
+but earns no achievements.
 
 Then add games in either of two ways:
 
