@@ -396,6 +396,11 @@ def launch_command(game, emus: "Emulators | None" = None) -> tuple[list[str], st
     """(argv, working folder) to start the game. Call launch_problem() first."""
     if game.platform in ("retro", "android"):
         emu = (emus or Emulators()).get(game.emulator)
-        argv = build_command(emu, rom=game.rom_path, package=game.package, extra=game.args)
+        rom = game.rom_path
+        if rom and game.system == "arcade":
+            # FinalBurn Neo finds the romset's folder by splitting the path at backslashes only;
+            # given "C:/Games/dkong.zip" it looks in the emulator's own folders and reports it missing
+            rom = str(Path(rom))
+        argv = build_command(emu, rom=rom, package=game.package, extra=game.args)
         return argv, str(Path(emu.exe).parent)
     return [game.exe, *split_args(game.args)] if game.args else [game.exe], game.run_dir
